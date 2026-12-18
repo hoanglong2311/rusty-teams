@@ -195,6 +195,11 @@ pub fn count_badge(count: u32, muted: bool) -> Div {
 }
 
 pub fn page_header(title: &str) -> Div {
+    page_header_with(title, None)
+}
+
+/// A page header with an ornament drawn right after the title text.
+pub fn page_header_with(title: &str, ornament: Option<AnyElement>) -> Div {
     div()
         .h(px(52.))
         .flex()
@@ -206,9 +211,12 @@ pub fn page_header(title: &str) -> Div {
         .child(
             div()
                 .flex_1()
+                .flex()
+                .items_center()
                 .text_size(px(16.))
                 .font_weight(FontWeight::BOLD)
-                .child(title.to_owned()),
+                .child(title.to_owned())
+                .children(ornament),
         )
 }
 

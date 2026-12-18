@@ -314,8 +314,10 @@ impl Composer {
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.input.focus_handle(cx).contains_focused(window, cx);
+        let xmas_box = crate::views::xmas::enabled(cx);
         let can_send = self.can_send(cx);
         let can_attach = self.editing.is_none();
+        let xmas = crate::views::xmas::enabled(cx);
         let send = div()
             .id("composer-send")
             .debug_selector(|| COMPOSER_SEND_TAG.into())
@@ -326,7 +328,16 @@ impl Render for Composer {
             .items_center()
             .justify_center()
             .rounded(px(8.))
-            .child(symbol("send", COMPOSER_ICON_SIZE, theme::text()))
+            .when(xmas, |button| button.bg(theme::green()))
+            .child(symbol(
+                "send",
+                COMPOSER_ICON_SIZE,
+                if xmas {
+                    theme::on_accent()
+                } else {
+                    theme::text()
+                },
+            ))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, _, _, cx| this.open_schedule_menu(cx)),
@@ -335,7 +346,13 @@ impl Render for Composer {
             .when(can_send, |button| {
                 button
                     .cursor_pointer()
-                    .hover(|button| button.bg(theme::popup_hover()))
+                    .hover(move |button| {
+                        if xmas {
+                            button.opacity(0.88)
+                        } else {
+                            button.bg(theme::popup_hover())
+                        }
+                    })
                     .on_click(cx.listener(|this, _, window, cx| this.submit_current(window, cx)))
             });
         let fun = can_attach.then(|| {
@@ -953,11 +970,13 @@ impl Render for Composer {
                             .debug_selector(|| COMPOSER_BOX_TAG.into())
                             .relative()
                             .w_full()
-                            .rounded(px(12.))
+                            .rounded(px(if xmas_box { 8. } else { 12. }))
                             .bg(theme::surface_raised())
                             .border_1()
                             .border_color(if focused {
                                 theme::accent()
+                            } else if xmas_box {
+                                theme::border_strong()
                             } else {
                                 transparent_black()
                             })

@@ -24,7 +24,9 @@ use super::create_channel_dialog::open_create_channel_dialog;
 use super::last_views::LastViews;
 use super::scroll_edge::{scroll_offset, with_top_edge};
 use super::section_dialog::{SectionNameTarget, open_section_name_dialog};
-use super::widgets::{count_badge, icon, menu_icon, page_header, symbol, unread_marker};
+use super::widgets::{
+    count_badge, icon, menu_icon, page_header, page_header_with, symbol, unread_marker,
+};
 use crate::agents::AgentsPanel;
 use crate::app_state::{AppEvent, AppState, QuickView, Selection};
 use crate::channel_menu::{
@@ -887,6 +889,11 @@ impl SidebarView {
         let drop_target = drop_target(section);
         let toggle_id = section.id.clone();
         let menu_state = self.state.clone();
+        let section_color = if super::xmas::slack_selection() {
+            theme::text_muted()
+        } else {
+            theme::text_soft()
+        };
         h_flex()
             .id(SharedString::from(format!("section-{}", section.id)))
             .h(px(SECTION_HEIGHT))
@@ -922,6 +929,9 @@ impl SidebarView {
                 12.,
                 theme::text_muted(),
             ))
+            .when(super::xmas::slack_selection(), |header| {
+                header.child(super::xmas::holly())
+            })
             .child(
                 div()
                     .flex_1()
@@ -929,11 +939,11 @@ impl SidebarView {
                     .truncate()
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme::text_soft())
+                    .text_color(section_color)
                     .child(emoji_label(
                         section.name.clone().into(),
                         FontWeight::SEMIBOLD,
-                        theme::text_soft(),
+                        section_color,
                     )),
             )
             .when(section.collapsed && section.unread_chats > 0, |header| {
@@ -1104,7 +1114,9 @@ impl SidebarView {
         directory: &Directory,
         menu: &MenuContext,
     ) -> AnyElement {
-        let ring = if selected {
+        let ring = if selected && super::xmas::slack_selection() {
+            Hsla::from(rgb(super::xmas::CANDY_RED))
+        } else if selected {
             theme::surface_raised()
         } else {
             theme::surface()
@@ -1120,18 +1132,35 @@ impl SidebarView {
             Some(kind) => with_presence(avatar, kind, avatar_size, ring).into_any_element(),
             None => avatar,
         };
+        let xmas = super::xmas::slack_selection();
+        let avatar = if xmas && (selected || unread) {
+            div()
+                .relative()
+                .flex_none()
+                .child(avatar)
+                .child(super::xmas::hat_on(avatar_size))
+                .into_any_element()
+        } else {
+            avatar
+        };
         let name_style = chat_name_style(unread, selected);
+        let solid_selection = selected && xmas;
+        let title_color = if solid_selection {
+            theme::on_accent()
+        } else {
+            name_color(name_style)
+        };
         let name = div()
             .flex_1()
             .min_w_0()
             .truncate()
             .text_size(px(14.))
             .font_weight(name_weight(name_style))
-            .text_color(name_color(name_style))
+            .text_color(title_color)
             .child(emoji_label(
                 item.title.clone().into(),
                 name_weight(name_style),
-                name_color(name_style),
+                title_color,
             ));
         let row_group = SharedString::from(format!("chat-row-{}", item.id));
         let time = h_flex()
@@ -1139,7 +1168,11 @@ impl SidebarView {
             .gap(px(4.))
             .items_center()
             .text_size(px(11.))
-            .text_color(if unread {
+            .text_color(if solid_selection {
+                theme::on_accent().opacity(0.8)
+            } else if unread && xmas {
+                Hsla::from(rgb(0xff8a9c))
+            } else if unread {
                 theme::accent_text()
             } else {
                 theme::text_muted()
@@ -1155,6 +1188,7 @@ impl SidebarView {
                     .bg(theme::accent())
                     .into_any_element(),
             ),
+            None if xmas && unread && !item.muted => Some(super::xmas::ornament()),
             None => unread_marker(item.unread, item.muted).map(IntoElement::into_any_element),
         };
         let title = h_flex()
@@ -1181,7 +1215,9 @@ impl SidebarView {
                 )
                 .into_any_element()
         } else {
-            let preview_color = if matches!(item.preview, Preview::Typing(_)) {
+            let preview_color = if solid_selection {
+                theme::on_accent().opacity(0.8)
+            } else if matches!(item.preview, Preview::Typing(_)) {
                 theme::accent_text()
             } else if unread {
                 theme::text_strong()
@@ -1279,9 +1315,15 @@ impl SidebarView {
             .px(px(10.))
             .gap(px(12.))
             .items_center()
-            .rounded(px(8.))
+            .rounded(px(if solid_selection { 6. } else { 8. }))
             .cursor_pointer()
-            .when(selected, |row| row.bg(theme::surface_raised()))
+            .when(solid_selection, |row| {
+                row.bg(rgb(super::xmas::CANDY_RED))
+                    .child(super::xmas::candy_stripe())
+            })
+            .when(selected && !solid_selection, |row| {
+                row.bg(theme::surface_raised())
+            })
             .when(!selected, |row| row.hover(|row| row.bg(theme::row_hover())))
             .on_drag(dragged, |dragged, _, _, cx| {
                 let title = dragged.title.clone();
@@ -1375,12 +1417,14 @@ impl SidebarView {
         let mut list = v_flex().w_full().pb(px(12.));
         let mut skipped_height = 0.;
         let mut others_end = None;
-        let compact = !self
-            .state
-            .read(cx)
-            .directory
-            .section_settings
-            .enabled(ChatSection::MessagePreviews);
+        // The Frost Navy Xmas look shows one line per chat, Slack style, without touching the Teams setting.
+        let compact = super::xmas::enabled(cx)
+            || !self
+                .state
+                .read(cx)
+                .directory
+                .section_settings
+                .enabled(ChatSection::MessagePreviews);
         let row_height = chat_row_height(compact);
         let directory_state = self.state.clone();
         if drafting {
@@ -2462,7 +2506,7 @@ impl Render for SidebarView {
                 v_flex()
                     .flex_none()
                     .child(
-                        page_header(&self.tab.title())
+                        page_header_with(&self.tab.title(), super::xmas::santa_hat(cx))
                             .child(self.chat_list_menu_button(cx))
                             .child(self.filter_toggle_button(cx))
                             .child(self.new_chat_button(cx)),
@@ -2473,7 +2517,7 @@ impl Render for SidebarView {
                 v_flex()
                     .flex_none()
                     .child(
-                        page_header(&self.tab.title())
+                        page_header_with(&self.tab.title(), super::xmas::santa_hat(cx))
                             .child(self.channel_list_menu_button(cx))
                             .child(self.channel_filter_button(cx))
                             .child(self.new_channel_items_button(cx)),
@@ -2491,8 +2535,15 @@ impl Render for SidebarView {
             .bg(theme::surface())
             .rounded(px(10.))
             .overflow_hidden()
+            .relative()
+            .when(super::xmas::slack_selection(), |island| {
+                island.child(super::xmas::pine_ridge())
+            })
             .children(header)
             .child(body)
+            .when(super::xmas::slack_selection(), |island| {
+                island.child(super::xmas::snow_cap())
+            })
     }
 }
 

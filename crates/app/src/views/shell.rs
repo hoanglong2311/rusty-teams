@@ -289,6 +289,7 @@ pub struct AppShell {
     agent_dialog: Option<Entity<StartDialog>>,
     settings_dialog: Option<Entity<SettingsDialog>>,
     profile_card: Option<Entity<ProfileCard>>,
+    xmas: Entity<super::xmas::XmasOverlay>,
     focus_handle: FocusHandle,
     open_target: Option<OpenTarget>,
     /// The view of the last run this window opened with.
@@ -657,6 +658,7 @@ impl AppShell {
             agent_dialog: None,
             settings_dialog: None,
             profile_card: None,
+            xmas: cx.new(super::xmas::XmasOverlay::new),
             focus_handle,
             open_target,
             restored_view: None,
@@ -1648,6 +1650,7 @@ impl Render for AppShell {
                     &self.update,
                     cx.listener(|this, _, _, cx| this.restart_into_update(cx)),
                 ),
+                Some(ui_version_button(&self.state, cx)),
                 Some(settings_more_button(&self.state)),
                 own_status_button(&self.state, state),
             ]
@@ -1891,6 +1894,15 @@ impl Render for AppShell {
                         cx,
                     )),
             )
+            .child(
+                self.xmas.clone().cached(
+                    StyleRefinement::default()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                ),
+            )
             .children(self.rail_flyout_overlay(cx))
             .children(splash)
             .children(self.email_prompt.clone())
@@ -1923,6 +1935,50 @@ fn rising_in(islands: Div, splash: &Splash, cx: &App) -> AnyElement {
                     .opacity(delta)
             },
         )
+        .into_any_element()
+}
+
+fn ui_version_button(state: &Entity<AppState>, cx: &App) -> AnyElement {
+    let xmas = crate::active_appearance::is_frost_navy_xmas(cx);
+    let label = if xmas {
+        "Frost Navy Xmas: on"
+    } else {
+        "Frost Navy Xmas: off"
+    };
+    let state = state.clone();
+    div()
+        .id("title-bar-ui-version")
+        .flex_none()
+        .h(px(24.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .cursor_pointer()
+        .bg(if xmas {
+            theme::accent().opacity(0.22)
+        } else {
+            theme::surface_raised()
+        })
+        .border_1()
+        .border_color(if xmas {
+            theme::accent()
+        } else {
+            theme::border_strong()
+        })
+        .text_size(px(11.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(if xmas {
+            theme::accent_text()
+        } else {
+            theme::text_soft()
+        })
+        .hover(|btn| btn.bg(theme::popup_hover()))
+        .child(label)
+        .on_click(move |_, _, cx| {
+            let store = state.read(cx).store.clone();
+            crate::active_appearance::toggle_frost_navy_xmas(&store, cx);
+        })
         .into_any_element()
 }
 

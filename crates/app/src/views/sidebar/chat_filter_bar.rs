@@ -233,7 +233,12 @@ impl SidebarView {
             .rounded_full()
             .text_size(px(12.))
             .when(selected, |chip| {
-                chip.bg(theme::accent()).text_color(theme::on_accent())
+                chip.bg(if crate::views::xmas::slack_selection() {
+                    Hsla::from(rgb(crate::views::xmas::PINE_GREEN))
+                } else {
+                    theme::accent()
+                })
+                .text_color(theme::on_accent())
             })
             .when(!selected && disabled, |chip| {
                 chip.bg(theme::surface_raised())

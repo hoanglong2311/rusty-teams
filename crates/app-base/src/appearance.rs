@@ -7,6 +7,7 @@ const COLOR_SCHEME_KEY: &str = "color_scheme";
 const APP_ICON_KEY: &str = "app_icon";
 const THEME_KEY: &str = "theme";
 const ZOOM_KEY: &str = "zoom";
+const CHAT_LAYOUT_KEY: &str = "chat_layout";
 pub const ZOOM_STEPS: [f32; 14] = [
     0.5, 0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 2.5, 3., 4.,
 ];
@@ -102,12 +103,37 @@ pub struct SystemTheme {
     pub high_contrast: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChatLayout {
+    #[default]
+    Teams,
+    Slack,
+}
+
+impl ChatLayout {
+    pub fn key(self) -> &'static str {
+        match self {
+            ChatLayout::Teams => "teams",
+            ChatLayout::Slack => "slack",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<ChatLayout> {
+        match key {
+            "teams" => Some(ChatLayout::Teams),
+            "slack" => Some(ChatLayout::Slack),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AppearanceSettings {
     pub color_scheme: &'static ColorScheme,
     pub app_icon: AppIcon,
     pub theme: ThemeChoice,
     pub zoom: f32,
+    pub chat_layout: ChatLayout,
 }
 
 impl Default for AppearanceSettings {
@@ -117,6 +143,7 @@ impl Default for AppearanceSettings {
             app_icon: AppIcon::default(),
             theme: ThemeChoice::default(),
             zoom: DEFAULT_ZOOM,
+            chat_layout: ChatLayout::default(),
         }
     }
 }
@@ -188,11 +215,12 @@ pub fn save(store: &Store, settings: &AppearanceSettings) {
 
 fn serialize(settings: &AppearanceSettings) -> String {
     format!(
-        "{COLOR_SCHEME_KEY}={}\n{APP_ICON_KEY}={}\n{THEME_KEY}={}\n{ZOOM_KEY}={}",
+        "{COLOR_SCHEME_KEY}={}\n{APP_ICON_KEY}={}\n{THEME_KEY}={}\n{ZOOM_KEY}={}\n{CHAT_LAYOUT_KEY}={}",
         settings.color_scheme.id,
         settings.app_icon.key(),
         settings.theme.key(),
-        settings.zoom
+        settings.zoom,
+        settings.chat_layout.key()
     )
 }
 
@@ -218,6 +246,11 @@ fn parse(text: &str) -> AppearanceSettings {
             Some((ZOOM_KEY, value)) => {
                 if let Ok(zoom) = value.parse::<f32>() {
                     settings.zoom = nearest_zoom_step(zoom);
+                }
+            }
+            Some((CHAT_LAYOUT_KEY, value)) => {
+                if let Some(layout) = ChatLayout::from_key(value) {
+                    settings.chat_layout = layout;
                 }
             }
             _ => {}
@@ -246,6 +279,7 @@ mod tests {
             app_icon: AppIcon::RustyTeams,
             theme: ThemeChoice::FollowOperatingSystem,
             zoom: 1.25,
+            chat_layout: ChatLayout::Slack,
         };
         assert_eq!(parse(&serialize(&settings)), settings);
     }
@@ -272,6 +306,7 @@ mod tests {
             app_icon: AppIcon::RustyTeams,
             theme: ThemeChoice::Light,
             zoom: 0.9,
+            chat_layout: ChatLayout::Slack,
         };
         save(&store, &changed);
         assert_eq!(load(&store), changed);

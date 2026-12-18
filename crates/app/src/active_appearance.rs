@@ -5,7 +5,7 @@ use app_base::custom_icon::{self, CustomAppIcon};
 use gpui_kit::*;
 use store::Store;
 
-use crate::appearance::{self, AppearanceSettings, SystemTheme, ThemeChoice};
+use crate::appearance::{self, AppearanceSettings, ChatLayout, SystemTheme, ThemeChoice};
 use crate::theme::{self, ColorScheme};
 use crate::zoom;
 
@@ -144,6 +144,38 @@ pub fn set_theme(choice: ThemeChoice, store: &Store, cx: &mut App) {
     restyle(cx);
 }
 
+pub fn set_chat_layout(chat_layout: ChatLayout, store: &Store, cx: &mut App) {
+    let settings = AppearanceSettings {
+        chat_layout,
+        ..current(cx)
+    };
+    store_settings(settings, store, cx);
+    restyle(cx);
+}
+
+pub fn is_frost_navy_xmas(cx: &App) -> bool {
+    let active = current(cx);
+    active.color_scheme.id == theme::FROST_NAVY.id && active.chat_layout == ChatLayout::Slack
+}
+
+pub fn toggle_frost_navy_xmas(store: &Store, cx: &mut App) {
+    let settings = if is_frost_navy_xmas(cx) {
+        AppearanceSettings {
+            color_scheme: &theme::RUSTY_TEAMS,
+            theme: ThemeChoice::Dark,
+            chat_layout: ChatLayout::Teams,
+            ..current(cx)
+        }
+    } else {
+        AppearanceSettings {
+            color_scheme: &theme::FROST_NAVY,
+            theme: ThemeChoice::Dark,
+            chat_layout: ChatLayout::Slack,
+            ..current(cx)
+        }
+    };
+    store_settings(settings, store, cx);
+    restyle(cx);
 pub fn set_custom_icon(icon: CustomAppIcon, store: &Store, cx: &mut App) {
     custom_icon::save(store, &icon);
     let image = Arc::new(Image::from_bytes(ImageFormat::Png, icon.ui_png().to_vec()));
