@@ -19,7 +19,6 @@ use store::Store;
 
 use crate::app_state::{AppHandle, AppState};
 use crate::theme;
-use crate::views::title_bar::app_icon_image;
 
 /// Local setting (Teams has no such setting): ask before quitting during a call.
 const CONFIRM_KEY: &str = "confirm_quit_in_call";
@@ -342,7 +341,7 @@ fn ask(state: Entity<AppState>, window: Option<AnyWindowHandle>, cx: &mut App) {
 }
 
 fn build_dialog(dialog: Dialog, state: Entity<AppState>, prompt: Prompt, cx: &App) -> Dialog {
-    let app_icon = crate::active_appearance::current(cx).app_icon;
+    let app_icon = crate::active_appearance::app_icon_image(cx);
     let name = app_base::app_name();
     let app = [("app", name.as_ref())];
     let accepted = prompt.clone();
@@ -391,7 +390,7 @@ fn build_dialog(dialog: Dialog, state: Entity<AppState>, prompt: Prompt, cx: &Ap
                 .text_color(theme::text())
                 .child(
                     h_flex().justify_center().child(
-                        img(app_icon_image(app_icon))
+                        img(app_icon)
                             .size(px(ICON_SIZE))
                             .flex_none(),
                     ),

@@ -4,7 +4,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::title_bar::{TITLE_BAR_HEIGHT, app_icon_image};
+use super::title_bar::TITLE_BAR_HEIGHT;
 use crate::backend::ConnectionState;
 use crate::browser_sign_in::BrowserSignInState;
 use crate::i18n::tr;
@@ -185,7 +185,7 @@ impl Splash {
             return None;
         }
         let still = cx.reduce_motion();
-        let app_icon = crate::active_appearance::current(cx).app_icon;
+        let app_icon = crate::active_appearance::app_icon_image(cx);
         let (status, running, hint) = match phase {
             Phase::Loading {
                 status,
@@ -234,8 +234,8 @@ impl Splash {
     }
 }
 
-fn logo(app_icon: crate::appearance::AppIcon, still: bool) -> AnyElement {
-    let image = img(app_icon_image(app_icon)).size(px(LOGO_SIZE));
+fn logo(app_icon: std::sync::Arc<Image>, still: bool) -> AnyElement {
+    let image = img(app_icon).size(px(LOGO_SIZE));
     let frame = div()
         .size(px(LOGO_SIZE * (1. + LOGO_BREATH)))
         .flex()

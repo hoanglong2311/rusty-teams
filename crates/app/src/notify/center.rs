@@ -180,6 +180,8 @@ pub struct NotificationCenter {
     desktop_avatar_cache: HashMap<String, (u64, NotificationImage)>,
     last_tray_presence: Option<TrayPresence>,
     app_icon: AppIcon,
+    app_icon_png: std::borrow::Cow<'static, [u8]>,
+    icon_revision: u64,
     shown_badge: Option<Badge>,
     shown_mention_dot: bool,
     animations: bool,
@@ -205,18 +207,24 @@ impl NotificationCenter {
         let mut settings = settings::load(&app.read(cx).store);
         settings.account = app.read(cx).account_chat_settings().notifications;
         let app_icon = active_appearance::current(cx).app_icon;
+        let app_icon_png = active_appearance::app_icon_png(cx);
+        let icon_revision = active_appearance::icon_revision(cx);
         let initial_presence = tray_presence_from(&app.read(cx), false);
         let (waker, mut wakes) = wake::channel();
         single_instance::wake_on_command(waker.clone());
         let tray = if app.read(cx).mode.demo || !settings.show_in_tray {
             None
         } else {
-            Tray::new(initial_presence.clone(), app_icon.png(), waker.clone())
+            Tray::new(initial_presence.clone(), &app_icon_png, waker.clone())
         };
         let last_tray_presence = tray.as_ref().map(|_| initial_presence);
-        platform::set_window_icon(window, app_icon.png());
+        platform::set_window_icon(window, &app_icon_png);
         let appearance_observation = cx.observe_global::<ActiveAppearance>(|this, cx| {
-            this.apply_app_icon(active_appearance::current(cx).app_icon, cx)
+            this.apply_app_icon(
+                active_appearance::current(cx).app_icon,
+                active_appearance::icon_revision(cx),
+                cx,
+            )
         });
         let locale_observation = cx.observe_global::<ActiveLocale>(|this, cx| {
             // Locale changes the presence title; force a tray sync.
@@ -301,6 +309,8 @@ impl NotificationCenter {
             desktop_avatar_cache: HashMap::new(),
             last_tray_presence,
             app_icon,
+            app_icon_png,
+            icon_revision,
             shown_badge: None,
             shown_mention_dot: false,
             animations: platform::animations_enabled(),
@@ -442,7 +452,7 @@ impl NotificationCenter {
     pub fn attach_main_window(&mut self, window: &mut Window) {
         self.main_window = window.window_handle();
         self.main_native = platform::native_handle(window);
-        platform::set_window_icon(window, self.app_icon.png());
+        platform::set_window_icon(window, &self.app_icon_png);
     }
 
     pub fn start_in_background(&self, window: &mut Window, cx: &mut App) {
@@ -2124,17 +2134,20 @@ impl NotificationCenter {
         cx.activate(true);
     }
 
-    fn apply_app_icon(&mut self, icon: AppIcon, cx: &mut Context<Self>) {
-        if icon == self.app_icon {
+    fn apply_app_icon(&mut self, icon: AppIcon, revision: u64, cx: &mut Context<Self>) {
+        if icon == self.app_icon && revision == self.icon_revision {
             return;
         }
         self.app_icon = icon;
+        self.icon_revision = revision;
+        self.app_icon_png = active_appearance::app_icon_png(cx);
         let mention = !self.unread_mentions.is_empty();
         if let Some(tray) = &mut self.tray {
-            tray.set_app_icon(icon.png(), mention);
+            tray.set_app_icon(&self.app_icon_png, mention);
         }
+        let icon_png = self.app_icon_png.clone();
         let _ = self.main_window.update(cx, |_, window, _| {
-            platform::set_window_icon(window, icon.png())
+            platform::set_window_icon(window, &icon_png)
         });
     }
 
@@ -2144,7 +2157,7 @@ impl NotificationCenter {
             self.last_tray_presence = None;
         } else if self.tray.is_none() && !self.demo_mode {
             let presence = tray_presence_from(self.app.read(cx), !self.unread_mentions.is_empty());
-            self.tray = Tray::new(presence, self.app_icon.png(), self.waker.clone());
+            self.tray = Tray::new(presence, &self.app_icon_png, self.waker.clone());
             self.last_tray_presence = None;
         }
     }

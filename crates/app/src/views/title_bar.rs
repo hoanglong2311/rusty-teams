@@ -268,9 +268,13 @@ impl RenderOnce for TitleBarRow {
             .items_center()
             .children(self.menu.map(outside_caption))
             .child(
-                img(app_icon_image(self.app_icon))
-                    .size(px(APP_ICON_SIZE))
-                    .flex_none(),
+                img(if crate::active_appearance::has_custom_icon(cx) {
+                    crate::active_appearance::app_icon_image(cx)
+                } else {
+                    app_icon_image(self.app_icon)
+                })
+                .size(px(APP_ICON_SIZE))
+                .flex_none(),
             )
             .when(show_name, |leading| {
                 leading.child(
