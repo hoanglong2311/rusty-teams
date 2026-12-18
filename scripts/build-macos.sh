@@ -38,11 +38,14 @@ case "$target" in
   *) echo "error: MACOS_TARGET=$target, expected aarch64-apple-darwin or x86_64-apple-darwin" >&2; exit 1 ;;
 esac
 
-if ! command -v rustup >/dev/null 2>&1; then
-  echo "error: rustup is required to add the Rust target for $target. Install it from https://rustup.rs/ and retry." >&2
-  exit 1
+hostTarget="$(rustc -vV | awk '$1 == "host:" { print $2 }')"
+if [ "$target" != "$hostTarget" ]; then
+  if ! command -v rustup >/dev/null 2>&1; then
+    echo "error: rustup is required to add the Rust target for $target. Install it from https://rustup.rs/ and retry." >&2
+    exit 1
+  fi
+  rustup target add "$target" >/dev/null
 fi
-rustup target add "$target" >/dev/null
 
 buildArguments=(build --release --locked)
 slicePathInTarget="release"
