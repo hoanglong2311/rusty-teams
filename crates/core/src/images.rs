@@ -25,10 +25,23 @@ pub struct StoredImage {
     pub height: Option<u32>,
 }
 
-/// An image only the signed-in account can load: the Teams link image proxy or an AMS object.
+/// An image only the signed-in account can load: the Teams link image proxy, an AMS object,
+/// or a Graph hostedContents attachment.
 /// A plain web request gets 401 for these, so they go through [`SyncEngine::fetch_image`] instead.
 pub fn is_account_image_url(url: &str) -> bool {
-    chatsvc::is_link_image_url(url) || chatsvc::is_ams_image_url(url)
+    chatsvc::is_link_image_url(url)
+        || chatsvc::is_ams_image_url(url)
+        || is_graph_hosted_content_url(url)
+}
+
+fn is_graph_hosted_content_url(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|parsed| {
+        parsed.scheme() == "https"
+            && parsed
+                .host_str()
+                .is_some_and(|host| host.eq_ignore_ascii_case("graph.microsoft.com"))
+            && parsed.path().contains("/hostedContents/")
+    })
 }
 
 impl<R: Remote> SyncEngine<R> {

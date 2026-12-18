@@ -1279,18 +1279,18 @@ fn parse_column_set(value: &Value) -> Option<CardElement> {
         .as_array()?
         .iter()
         .filter(|column| is_visible(column))
-        .filter_map(|column| {
-            let items = parse_items(column.get("items"));
-            (!items.is_empty()).then(|| CardColumn {
-                width: parse_column_width(column.get("width")),
-                layout: ContainerLayout::parse(column),
-                target_width: parse_target_width(column),
-                items,
-                select_action: parse_select_action(column),
-            })
+        .map(|column| CardColumn {
+            width: parse_column_width(column.get("width")),
+            layout: ContainerLayout::parse(column),
+            target_width: parse_target_width(column),
+            items: parse_items(column.get("items")),
+            select_action: parse_select_action(column),
         })
         .collect();
-    (!columns.is_empty()).then(|| CardElement::Columns {
+    if columns.is_empty() || columns.iter().all(|column| column.items.is_empty()) {
+        return None;
+    }
+    Some(CardElement::Columns {
         columns,
         layout: ContainerLayout::parse(value),
     })

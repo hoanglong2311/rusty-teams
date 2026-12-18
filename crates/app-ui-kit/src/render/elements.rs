@@ -40,6 +40,16 @@ pub fn render_blocks(blocks: &[Block], id: &str, own: bool, cx: &App) -> AnyElem
     render_blocks_with_images(blocks, id, own, cx, &|_, _| None)
 }
 
+pub fn render_blocks_with_color(
+    blocks: &[Block],
+    id: &str,
+    own: bool,
+    text_color: Hsla,
+    cx: &App,
+) -> AnyElement {
+    render_block_list(blocks, id, own, 0, 6., text_color, cx, &|_, _| None)
+}
+
 type ImageView<'a> = dyn Fn(&str, &str) -> Option<AnyElement> + 'a;
 
 pub fn render_blocks_with_images(
@@ -49,7 +59,7 @@ pub fn render_blocks_with_images(
     cx: &App,
     image: &ImageView<'_>,
 ) -> AnyElement {
-    render_block_list(blocks, id, own, 0, 6., cx, image)
+    render_block_list(blocks, id, own, 0, 6., theme::text(), cx, image)
 }
 
 fn render_block_list(
@@ -58,6 +68,7 @@ fn render_block_list(
     own: bool,
     depth: usize,
     gap: f32,
+    text_color: Hsla,
     cx: &App,
     image: &ImageView<'_>,
 ) -> AnyElement {
@@ -65,7 +76,15 @@ fn render_block_list(
         .w_full()
         .gap(px(gap))
         .children(blocks.iter().enumerate().map(|(index, block)| {
-            render_block(block, format!("{id}-{index}"), own, depth, cx, image)
+            render_block(
+                block,
+                format!("{id}-{index}"),
+                own,
+                depth,
+                text_color,
+                cx,
+                image,
+            )
         }))
         .into_any_element()
 }
@@ -75,17 +94,18 @@ fn render_block(
     id: String,
     own: bool,
     depth: usize,
+    text_color: Hsla,
     cx: &App,
     image: &ImageView<'_>,
 ) -> AnyElement {
     match block {
-        Block::Paragraph(inline) => render_inline(inline, id, own, cx),
+        Block::Paragraph(inline) => render_inline(inline, id, own, text_color, cx),
         Block::Heading { level, inline } => div()
             .w_full()
             .text_size(px(heading_size(*level)))
             .line_height(relative(1.3))
             .font_weight(FontWeight::BOLD)
-            .child(render_inline(inline, id, own, cx))
+            .child(render_inline(inline, id, own, text_color, cx))
             .into_any_element(),
         Block::Code { language, code } => render_code(language.as_deref(), code, id, own, cx),
         Block::CodeLine { code } => render_code_line(code, id, own, cx),
@@ -112,7 +132,7 @@ fn render_block(
             .bg(theme::quote_fill())
             .text_size(px(12.5))
             .text_color(theme::text_muted())
-            .child(render_block_list(children, &id, own, depth, 6., cx, image))
+            .child(render_block_list(children, &id, own, depth, 6., text_color, cx, image))
             .into_any_element(),
         Block::Quote(children) => div()
             .w_full()
@@ -123,12 +143,12 @@ fn render_block(
             .rounded_r(px(4.))
             .bg(theme::quote_fill())
             .text_color(theme::text_soft())
-            .child(render_block_list(children, &id, own, depth, 6., cx, image))
+            .child(render_block_list(children, &id, own, depth, 6., text_color, cx, image))
             .into_any_element(),
         Block::Indent { level, children } => div()
             .w_full()
             .pl(px(f32::from(*level) * INDENT_STEP))
-            .child(render_block_list(children, &id, own, depth, 6., cx, image))
+            .child(render_block_list(children, &id, own, depth, 6., text_color, cx, image))
             .into_any_element(),
         Block::List {
             ordered,
@@ -141,6 +161,7 @@ fn render_block(
                 own,
                 depth + 1,
                 LIST_GAP,
+                text_color,
                 cx,
                 image,
             )
@@ -675,6 +696,7 @@ pub fn render_table(
                                     &content.inline,
                                     format!("{id}-{row_index}-{column}"),
                                     own,
+                                    theme::text(),
                                     cx,
                                 ))
                             }),
@@ -1147,7 +1169,13 @@ pub fn split_highlights(
         .collect()
 }
 
-fn render_inline(inline: &Inline, id: String, own: bool, cx: &App) -> AnyElement {
+fn render_inline(
+    inline: &Inline,
+    id: String,
+    own: bool,
+    text_color: Hsla,
+    cx: &App,
+) -> AnyElement {
     let mono = code_font(cx);
     let emoji_family = SharedString::from(theme::EMOJI_FONT_FAMILY);
     let keycaps = keycap_ranges(&inline.text);
@@ -1253,7 +1281,7 @@ fn render_inline(inline: &Inline, id: String, own: bool, cx: &App) -> AnyElement
             .collect();
         return div()
             .w_full()
-            .text_color(theme::text())
+            .text_color(text_color)
             .child(
                 FlowText::new(ElementId::Name(id.into()), inline.text.clone(), segments)
                     .links(inline.links())
@@ -1263,7 +1291,7 @@ fn render_inline(inline: &Inline, id: String, own: bool, cx: &App) -> AnyElement
     }
     div()
         .w_full()
-        .text_color(theme::text())
+        .text_color(text_color)
         .child(
             SelectableRichText::new(
                 ElementId::Name(id.into()),
@@ -1271,7 +1299,7 @@ fn render_inline(inline: &Inline, id: String, own: bool, cx: &App) -> AnyElement
                 hide_ranges(
                     split_highlights(highlights, &glyphs, inline.text.len()),
                     &glyphs,
-                    theme::text(),
+                    text_color,
                 ),
             )
             .links(inline.links())

@@ -764,3 +764,104 @@ fn card_level_msteams_entities_resolve_alias_mentions() {
         );
     }
 }
+
+#[test]
+fn nested_bracket_markdown_link_parses_completely() {
+    let card = parse(json!({
+        "body": [{
+            "type": "TextBlock",
+            "text": "[Release ticket - project [a:b:c] version [v1.0]](https://example.com/browse/1)"
+        }]
+    }));
+    let CardElement::Text(text) = &card.items[0].element else {
+        panic!("text")
+    };
+    assert_eq!(
+        text.spans,
+        vec![Span::Link {
+            url: "https://example.com/browse/1".into(),
+            children: vec![Span::Text(
+                "Release ticket - project [a:b:c] version [v1.0]".into()
+            )],
+        }]
+    );
+}
+
+#[test]
+fn quadruple_asterisks_stay_bold_without_literal_stars_or_italics() {
+    fn has_bold(spans: &[Span]) -> bool {
+        spans.iter().any(|span| match span {
+            Span::Bold(_) => true,
+            _ => false,
+        })
+    }
+    fn has_italic(spans: &[Span]) -> bool {
+        spans.iter().any(|span| match span {
+            Span::Italic(_) => true,
+            Span::Bold(children) => has_italic(children),
+            _ => false,
+        })
+    }
+    fn plain(spans: &[Span], out: &mut String) {
+        for span in spans {
+            match span {
+                Span::Text(text) => out.push_str(text),
+                Span::Bold(children) | Span::Italic(children) => plain(children, out),
+                _ => {}
+            }
+        }
+    }
+
+    let card = parse(json!({
+        "body": [{"type": "TextBlock", "text": "****Throughput****"}]
+    }));
+    let CardElement::Text(text) = &card.items[0].element else {
+        panic!("text")
+    };
+    let mut rendered = String::new();
+    plain(&text.spans, &mut rendered);
+    assert_eq!(rendered, "Throughput");
+    assert!(has_bold(&text.spans));
+    assert!(!has_italic(&text.spans));
+}
+
+#[test]
+fn spacer_column_keeps_column_alignment_unless_every_column_is_empty() {
+    let aligned = parse(json!({
+        "body": [{
+            "type": "ColumnSet",
+            "columns": [
+                {"width": "2", "items": [{"type": "TextBlock", "text": ""}]},
+                {"width": "4", "items": [{"type": "TextBlock", "text": "Throughput"}]}
+            ]
+        }]
+    }));
+    let CardElement::Columns { columns, .. } = &aligned.items[0].element else {
+        panic!("columns")
+    };
+    assert_eq!(columns.len(), 2);
+    assert!(columns[0].items.is_empty());
+    assert_eq!(columns[1].items.len(), 1);
+
+    let all_empty = AdaptiveCard::parse(
+        &json!({
+            "body": [{
+                "type": "ColumnSet",
+                "columns": [
+                    {"width": "2", "items": [{"type": "TextBlock", "text": ""}]},
+                    {"width": "4", "items": [{"type": "TextBlock", "text": "   "}]}
+                ]
+            }]
+        })
+        .to_string(),
+    );
+    assert!(all_empty.is_none());
+}
+
+#[test]
+fn graph_hosted_content_urls_count_as_account_images() {
+    assert!(is_account_image_url(
+        "https://graph.microsoft.com/v1.0/teams/t1/channels/c1/messages/1/hostedContents/abc/$value"
+    ));
+    assert!(!is_account_image_url("https://graph.microsoft.com/v1.0/me"));
+}
