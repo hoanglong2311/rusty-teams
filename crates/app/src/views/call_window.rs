@@ -15,7 +15,7 @@ use super::shortcuts::{
     HangUpCall, OpenLobbyList, PushToTalk, ToggleCallCamera, ToggleCallFullscreen, ToggleCallHand,
     ToggleCallShare, ZoomShareIn, ZoomShareOut, ZoomShareReset,
 };
-use super::title_bar::{TITLE_BAR_HEIGHT, app_icon_image};
+use super::title_bar::TITLE_BAR_HEIGHT;
 use crate::app_state::AppState;
 use crate::call::ZoomStep;
 use crate::i18n::tr;
@@ -179,7 +179,7 @@ impl CallWindowView {
     }
 
     fn title_bar(&self, title: String, cx: &App) -> impl IntoElement {
-        let app_icon = crate::active_appearance::current(cx).app_icon;
+        let app_icon = crate::active_appearance::app_icon_image(cx);
         let app = self.app.clone();
         TitleBar::new()
             .h(px(TITLE_BAR_HEIGHT))
@@ -198,7 +198,7 @@ impl CallWindowView {
                     .gap(px(12.))
                     .items_center()
                     .child(
-                        img(app_icon_image(app_icon))
+                        img(app_icon)
                             .size(px(APP_ICON_SIZE))
                             .flex_none(),
                     )

@@ -119,6 +119,7 @@ settings:
     language: 語言
     regional_format: 地區格式
     theme: 佈景主題
+    app_icon: 應用程式圖示
     appearance_and_sound: 外觀與音效
     sound: 音效
     spellcheck: 拼字檢查
@@ -299,6 +300,13 @@ settings:
   appearance:
     color_scheme: 配色方案
     color_scheme_detail: Rusty Teams 使用的色彩風格
+    app_icon: 應用程式圖示
+    app_icon_detail: 自訂 Dock、工作列圖示與視窗圖示
+    app_icon_choose: 選擇圖片
+    app_icon_reset: 重設為預設值
+    app_icon_wrong_type: "請選擇 PNG、JPG、WebP、GIF、BMP 或 ICO 圖片。"
+    app_icon_too_large: "圖片過大（上限 10 MiB）。"
+    app_icon_unreadable: "無法讀取此圖片。"
     theme: 佈景主題
     theme_detail: Teams 使用的外觀主題
     theme_follow_os: 跟隨作業系統主題

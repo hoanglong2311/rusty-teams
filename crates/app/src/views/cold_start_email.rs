@@ -12,7 +12,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, v_flex};
 use gpui_kit::*;
 
-use super::title_bar::{TITLE_BAR_HEIGHT, app_icon_image};
+use super::title_bar::TITLE_BAR_HEIGHT;
 use crate::app_state::AppState;
 use crate::i18n::tr;
 use crate::theme;
@@ -79,7 +79,7 @@ impl ColdStartEmailPrompt {
 impl Render for ColdStartEmailPrompt {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let checking = self.checking;
-        let app_icon = crate::active_appearance::current(cx).app_icon;
+        let app_icon = crate::active_appearance::app_icon_image(cx);
         v_flex()
             .id("cold-start-email-prompt")
             .debug_selector(|| "shell/email-prompt".into())
@@ -93,7 +93,7 @@ impl Render for ColdStartEmailPrompt {
             .justify_center()
             .gap(px(GAP))
             .bg(theme::background())
-            .child(img(app_icon_image(app_icon)).size(px(LOGO_SIZE)))
+            .child(img(app_icon).size(px(LOGO_SIZE)))
             .child(
                 div()
                     .text_size(px(15.))

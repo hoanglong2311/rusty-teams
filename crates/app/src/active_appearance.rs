@@ -1,3 +1,7 @@
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use app_base::custom_icon::{self, CustomAppIcon};
 use gpui_kit::*;
 use store::Store;
 
@@ -9,6 +13,9 @@ use crate::zoom;
 pub struct ActiveAppearance {
     settings: AppearanceSettings,
     system: SystemTheme,
+    custom_icon: Option<CustomAppIcon>,
+    custom_icon_image: Option<Arc<Image>>,
+    icon_revision: u64,
 }
 
 impl Global for ActiveAppearance {}
@@ -26,16 +33,57 @@ pub fn system_theme(appearance: WindowAppearance) -> SystemTheme {
 pub fn install(store: &Store, cx: &mut App) {
     let settings = appearance::load(store);
     let system = system_theme(cx.window_appearance());
+    let custom_icon = custom_icon::load(store);
+    let custom_icon_image = custom_icon
+        .as_ref()
+        .map(|icon| Arc::new(Image::from_bytes(ImageFormat::Png, icon.ui_png().to_vec())));
     theme::set_active_scheme(settings.color_scheme.id);
     theme::set_active_shade(settings.theme.shade(system));
     zoom::set_factor(settings.zoom);
-    cx.set_global(ActiveAppearance { settings, system });
+    cx.set_global(ActiveAppearance {
+        settings,
+        system,
+        custom_icon,
+        custom_icon_image,
+        icon_revision: 0,
+    });
 }
 
 pub fn current(cx: &App) -> AppearanceSettings {
     cx.try_global::<ActiveAppearance>()
         .map(|active| active.settings)
         .unwrap_or_default()
+}
+
+pub fn has_custom_icon(cx: &App) -> bool {
+    cx.try_global::<ActiveAppearance>()
+        .is_some_and(|active| active.custom_icon.is_some())
+}
+
+pub fn icon_revision(cx: &App) -> u64 {
+    cx.try_global::<ActiveAppearance>()
+        .map_or(0, |active| active.icon_revision)
+}
+
+pub fn app_icon_png(cx: &App) -> Cow<'static, [u8]> {
+    if let Some(bytes) = cx
+        .try_global::<ActiveAppearance>()
+        .and_then(|active| active.custom_icon.as_ref().map(|icon| icon.ui_png().to_vec()))
+    {
+        Cow::Owned(bytes)
+    } else {
+        Cow::Borrowed(current(cx).app_icon.png())
+    }
+}
+
+pub fn app_icon_image(cx: &App) -> Arc<Image> {
+    if let Some(image) = cx
+        .try_global::<ActiveAppearance>()
+        .and_then(|active| active.custom_icon_image.clone())
+    {
+        return image;
+    }
+    crate::views::title_bar::app_icon_image(current(cx).app_icon)
 }
 
 fn system(cx: &App) -> SystemTheme {
@@ -46,8 +94,24 @@ fn system(cx: &App) -> SystemTheme {
 
 fn store_settings(settings: AppearanceSettings, store: &Store, cx: &mut App) {
     appearance::save(store, &settings);
-    let system = system(cx);
-    cx.set_global(ActiveAppearance { settings, system });
+    let (system, custom_icon, custom_icon_image, icon_revision) =
+        if let Some(active) = cx.try_global::<ActiveAppearance>() {
+            (
+                active.system,
+                active.custom_icon.clone(),
+                active.custom_icon_image.clone(),
+                active.icon_revision,
+            )
+        } else {
+            (SystemTheme::default(), None, None, 0)
+        };
+    cx.set_global(ActiveAppearance {
+        settings,
+        system,
+        custom_icon,
+        custom_icon_image,
+        icon_revision,
+    });
 }
 
 fn restyle(cx: &mut App) {
@@ -112,6 +176,41 @@ pub fn toggle_frost_navy_xmas(store: &Store, cx: &mut App) {
     };
     store_settings(settings, store, cx);
     restyle(cx);
+pub fn set_custom_icon(icon: CustomAppIcon, store: &Store, cx: &mut App) {
+    custom_icon::save(store, &icon);
+    let image = Arc::new(Image::from_bytes(ImageFormat::Png, icon.ui_png().to_vec()));
+    let (settings, system, revision) = if let Some(active) = cx.try_global::<ActiveAppearance>() {
+        (active.settings, active.system, active.icon_revision + 1)
+    } else {
+        (AppearanceSettings::default(), SystemTheme::default(), 1)
+    };
+    cx.set_global(ActiveAppearance {
+        settings,
+        system,
+        custom_icon: Some(icon),
+        custom_icon_image: Some(image),
+        icon_revision: revision,
+    });
+    apply_desktop_icon(cx, true);
+    cx.refresh_windows();
+}
+
+pub fn clear_custom_icon(store: &Store, cx: &mut App) {
+    custom_icon::clear(store);
+    let (settings, system, revision) = if let Some(active) = cx.try_global::<ActiveAppearance>() {
+        (active.settings, active.system, active.icon_revision + 1)
+    } else {
+        (AppearanceSettings::default(), SystemTheme::default(), 1)
+    };
+    cx.set_global(ActiveAppearance {
+        settings,
+        system,
+        custom_icon: None,
+        custom_icon_image: None,
+        icon_revision: revision,
+    });
+    apply_desktop_icon(cx, true);
+    cx.refresh_windows();
 }
 
 pub fn system_appearance_changed(appearance: WindowAppearance, cx: &mut App) {
@@ -119,17 +218,44 @@ pub fn system_appearance_changed(appearance: WindowAppearance, cx: &mut App) {
     if cx.try_global::<ActiveAppearance>().is_none() || self::system(cx) == system {
         return;
     }
-    let settings = current(cx);
-    cx.set_global(ActiveAppearance { settings, system });
+    let active = cx.global::<ActiveAppearance>();
+    let settings = active.settings;
+    let custom_icon = active.custom_icon.clone();
+    let custom_icon_image = active.custom_icon_image.clone();
+    let icon_revision = active.icon_revision;
+    cx.set_global(ActiveAppearance {
+        settings,
+        system,
+        custom_icon,
+        custom_icon_image,
+        icon_revision,
+    });
     restyle(cx);
 }
 
-/// The dock and app grid show the `.desktop` icon; it follows the chosen app icon.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn show_app_icon_on_desktop(cx: &App) {
-    let icon = current(cx).app_icon;
-    app_base::linux_desktop::show_app_icon(icon.png(), icon == appearance::AppIcon::default());
+    apply_desktop_icon(cx, false);
 }
+
+#[cfg(target_os = "linux")]
+fn apply_desktop_icon(cx: &App, _explicit_change: bool) {
+    let is_default = !has_custom_icon(cx) && current(cx).app_icon == appearance::AppIcon::default();
+    app_base::linux_desktop::show_app_icon(app_icon_png(cx).into_owned(), is_default);
+}
+
+#[cfg(target_os = "macos")]
+fn apply_desktop_icon(cx: &App, explicit_change: bool) {
+    let dock_png = cx
+        .try_global::<ActiveAppearance>()
+        .and_then(|active| active.custom_icon.as_ref().map(|icon| icon.dock_png().to_vec()));
+    if dock_png.is_some() || explicit_change {
+        app_base::notify::platform::set_app_icon(dock_png.as_deref(), true);
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn apply_desktop_icon(_cx: &App, _explicit_change: bool) {}
 
 pub fn set_zoom(zoom: f32, store: &Store, cx: &mut App) -> bool {
     let current = current(cx);
@@ -223,6 +349,56 @@ mod tests {
             assert!(!set_zoom(1.25, &store, cx));
             assert_eq!(appearance::load(&store).zoom, 1.25);
             assert!(set_zoom(1., &store, cx));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn custom_icon_persists_across_theme_and_zoom_updates(cx: &mut TestAppContext) {
+        use super::{
+            app_icon_png, clear_custom_icon, has_custom_icon, icon_revision, set_custom_icon,
+        };
+        use app_base::custom_icon;
+        use std::io::Cursor;
+
+        let _theme_state = theme_state();
+        let store = Store::open_in_memory().expect("in-memory store");
+        let mut raw_png = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            32,
+            32,
+            image::Rgba([0, 77, 152, 255]),
+        ))
+        .write_to(&mut Cursor::new(&mut raw_png), image::ImageFormat::Png)
+        .expect("encode test png");
+        let prepared = custom_icon::prepare_from_bytes(&raw_png).expect("prepare icon");
+
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            install(&store, cx);
+            assert!(!has_custom_icon(cx));
+            let initial_revision = icon_revision(cx);
+
+            set_custom_icon(prepared.clone(), &store, cx);
+            assert!(has_custom_icon(cx));
+            assert_eq!(icon_revision(cx), initial_revision + 1);
+            assert_eq!(app_icon_png(cx).as_ref(), prepared.ui_png());
+
+            let teams = theme::scheme_by_id("teams").expect("teams scheme");
+            set_color_scheme(teams, &store, cx);
+            set_theme(ThemeChoice::Light, &store, cx);
+            assert!(set_zoom(1.25, &store, cx));
+            system_appearance_changed(WindowAppearance::Dark, cx);
+            assert!(has_custom_icon(cx));
+            assert_eq!(app_icon_png(cx).as_ref(), prepared.ui_png());
+
+            install(&store, cx);
+            assert!(has_custom_icon(cx));
+            assert_eq!(app_icon_png(cx).as_ref(), prepared.ui_png());
+
+            clear_custom_icon(&store, cx);
+            assert!(!has_custom_icon(cx));
+            assert_eq!(icon_revision(cx), 1);
+            assert_eq!(custom_icon::load(&store), None);
         });
     }
 }
