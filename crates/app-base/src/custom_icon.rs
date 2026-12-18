@@ -1,4 +1,4 @@
-use std::io::Read as _;
+use std::io::{Cursor, Read as _};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -6,11 +6,15 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use image::codecs::png::PngEncoder;
 use image::imageops::{FilterType, crop_imm, overlay, resize};
-use image::{ColorType, ImageEncoder as _, Rgba, RgbaImage};
+use image::{ColorType, ImageEncoder as _, ImageError, ImageReader, Limits, Rgba, RgbaImage};
 use store::Store;
 
 const META_KEY: &str = "appearance.custom_icon";
 pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_IMAGE_DIMENSION: u32 = 4096;
+const MAX_IMAGE_PIXELS: u64 = 16_777_216;
+const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_STORED_ALLOC_BYTES: u64 = 4 * 1024 * 1024;
 pub const EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico"];
 const ICON_SIZE: u32 = 512;
 const TRANSPARENT_UI_MAX_SIDE: u32 = 496;
@@ -83,12 +87,12 @@ pub fn prepare_from_path(path: &Path) -> Result<CustomAppIcon, CustomIconError> 
 }
 
 pub fn prepare_from_bytes(raw: &[u8]) -> Result<CustomAppIcon, CustomIconError> {
-    let decoded = image::load_from_memory(raw).map_err(|_| CustomIconError::Unreadable)?;
-    let rgba = decoded.to_rgba8();
-    let (width, height) = rgba.dimensions();
-    if width == 0 || height == 0 {
-        return Err(CustomIconError::Unreadable);
-    }
+    let rgba = decode_bounded(
+        raw,
+        MAX_IMAGE_DIMENSION,
+        MAX_IMAGE_PIXELS,
+        MAX_DECODE_ALLOC_BYTES,
+    )?;
 
     let squircle = corners_opaque(&rgba);
     let ui_rgba = if squircle {
@@ -120,10 +124,13 @@ pub fn load(store: &Store) -> Option<CustomAppIcon> {
         return None;
     };
     let ui_png = STANDARD.decode(encoded.trim()).ok()?;
-    let decoded = image::load_from_memory(&ui_png).ok()?.to_rgba8();
-    if decoded.width() == 0 || decoded.height() == 0 {
-        return None;
-    }
+    let decoded = decode_bounded(
+        &ui_png,
+        ICON_SIZE,
+        u64::from(ICON_SIZE) * u64::from(ICON_SIZE),
+        MAX_STORED_ALLOC_BYTES,
+    )
+    .ok()?;
     let dock_rgba = build_dock_image(&decoded, squircle);
     let dock_png = encode_png(&dock_rgba).ok()?;
     Some(CustomAppIcon {
@@ -143,6 +150,45 @@ pub fn save(store: &Store, icon: &CustomAppIcon) {
 
 pub fn clear(store: &Store) {
     let _ = store.set_meta(META_KEY, "");
+}
+
+fn decode_bounded(
+    raw: &[u8],
+    max_dim: u32,
+    max_pixels: u64,
+    max_alloc: u64,
+) -> Result<RgbaImage, CustomIconError> {
+    let probe = ImageReader::new(Cursor::new(raw))
+        .with_guessed_format()
+        .map_err(|_| CustomIconError::Unreadable)?;
+    let (width, height) = probe
+        .into_dimensions()
+        .map_err(|_| CustomIconError::Unreadable)?;
+    if width == 0 || height == 0 {
+        return Err(CustomIconError::Unreadable);
+    }
+    if width > max_dim
+        || height > max_dim
+        || (width as u64).saturating_mul(height as u64) > max_pixels
+    {
+        return Err(CustomIconError::TooLarge);
+    }
+
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(max_dim);
+    limits.max_image_height = Some(max_dim);
+    limits.max_alloc = Some(max_alloc);
+
+    let mut reader = ImageReader::new(Cursor::new(raw))
+        .with_guessed_format()
+        .map_err(|_| CustomIconError::Unreadable)?;
+    reader.limits(limits);
+
+    let decoded = reader.decode().map_err(|err| match err {
+        ImageError::Limits(_) => CustomIconError::TooLarge,
+        _ => CustomIconError::Unreadable,
+    })?;
+    Ok(decoded.to_rgba8())
 }
 
 fn corners_opaque(rgba: &RgbaImage) -> bool {
@@ -358,5 +404,12 @@ mod tests {
         let txt_path = dir.path().join("icon.txt");
         std::fs::write(&txt_path, b"hello").unwrap();
         assert_eq!(prepare_from_path(&txt_path), Err(CustomIconError::WrongType));
+    }
+
+    #[test]
+    fn rejects_oversized_dimensions_before_full_decode() {
+        let oversized = RgbaImage::from_pixel(MAX_IMAGE_DIMENSION + 1, 1, Rgba([255, 0, 0, 255]));
+        let raw = encode_test_image(oversized, ImageFormat::Png);
+        assert_eq!(prepare_from_bytes(&raw), Err(CustomIconError::TooLarge));
     }
 }
