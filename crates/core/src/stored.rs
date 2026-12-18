@@ -268,16 +268,33 @@ pub fn attachments(record: &MessageRecord) -> Vec<AttachmentInfo> {
 }
 
 pub fn adaptive_cards(record: &MessageRecord) -> Vec<AdaptiveCard> {
+    let mention_infos = mentions(record);
     attachments(record)
         .iter()
-        .filter_map(AttachmentInfo::adaptive_card)
+        .filter_map(|attachment| {
+            let mut card = attachment.adaptive_card()?;
+            card.resolve_mentions(&mention_infos);
+            Some(card)
+        })
         .collect()
 }
 
 pub fn card_texts(record: &MessageRecord) -> Vec<String> {
+    let mention_infos = mentions(record);
     attachments(record)
         .iter()
-        .filter_map(AttachmentInfo::card_text)
+        .filter(|attachment| attachment.is_card())
+        .filter_map(|attachment| {
+            attachment
+                .content
+                .as_deref()
+                .and_then(AdaptiveCard::parse)
+                .and_then(|mut card| {
+                    card.resolve_mentions(&mention_infos);
+                    card.plain_text()
+                })
+                .or_else(|| attachment.text.clone())
+        })
         .collect()
 }
 
@@ -1985,5 +2002,41 @@ mod tests {
                 MentionInput::user("U2", "Bob"),
             ]
         );
+    }
+
+    #[test]
+    fn adaptive_cards_and_card_texts_resolve_message_mentions() {
+        let card_json = serde_json::json!({
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": [{"type": "TextBlock", "text": "Kudos, <at id=\"0\">ada@example.test</at>!"}]
+        })
+        .to_string();
+        let attachments_json = serde_json::json!([{
+            "content_type": "application/vnd.microsoft.card.adaptive",
+            "content": card_json,
+        }])
+        .to_string();
+        let mentions_json = r#"[{"user_id":"U1","name":"Ada Lovelace","id":0,"target_id":"U1"}]"#;
+        let mut record = with_mentions("<attachment id=\"1\"></attachment>", mentions_json);
+        record.attachments_json = attachments_json;
+
+        let cards = adaptive_cards(&record);
+        assert_eq!(cards.len(), 1);
+        let crate::adaptive_card::CardElement::Text(text) = &cards[0].items[0].element else {
+            panic!("text element expected");
+        };
+        assert_eq!(
+            text.spans,
+            vec![
+                Span::Text("Kudos, ".into()),
+                Span::Mention {
+                    name: "Ada Lovelace".into(),
+                    id: Some(format!("{PROFILE_LINK_PREFIX}U1")),
+                },
+                Span::Text("!".into()),
+            ]
+        );
+        assert_eq!(card_texts(&record), vec!["Kudos, @Ada Lovelace!"]);
     }
 }

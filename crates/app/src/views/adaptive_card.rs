@@ -28,7 +28,7 @@ use super::image_menu::{ImageShare, with_card_image_menu};
 use super::widgets::symbol;
 use crate::app_state::{AppHandle, AppState};
 use crate::card_state::{ActionPhase, CardScope, CardState};
-use crate::render::{layout_card_blocks, render_blocks};
+use crate::render::{layout_card_blocks, render_blocks, render_blocks_with_color};
 use crate::theme;
 
 const CARD_WIDTH: f32 = 480.;
@@ -512,10 +512,11 @@ fn text_view(text: &CardText, id: &str, cx: &App) -> AnyElement {
             (true, Some(lines)) => element.text_ellipsis().line_clamp(lines),
             (true, None) => element,
         })
-        .child(render_blocks(
+        .child(render_blocks_with_color(
             &layout_card_blocks(&text.spans),
             id,
             false,
+            text_color(text),
             cx,
         ))
         .into_any_element()
@@ -607,10 +608,29 @@ fn columns_view(
                                 VerticalAlignment::Center => aligned.justify_center(),
                                 VerticalAlignment::Bottom => aligned.justify_end(),
                             });
-                    sized_column(aligned, column.width).child(content)
+                    let col = if matches!(column.width, ColumnWidth::Auto)
+                        && column_can_wrap(&column.items)
+                    {
+                        aligned.flex_shrink(1.).min_w(px(0.))
+                    } else {
+                        sized_column(aligned, column.width)
+                    };
+                    col.child(content)
                 }),
         )
         .into_any_element()
+}
+
+fn column_can_wrap(items: &[CardItem]) -> bool {
+    items.iter().any(|item| match &item.element {
+        CardElement::Text(text) => text.wrap,
+        CardElement::Facts(_) => true,
+        CardElement::Container { items, .. } => column_can_wrap(items),
+        CardElement::Columns { columns, .. } => {
+            columns.iter().any(|col| column_can_wrap(&col.items))
+        }
+        _ => false,
+    })
 }
 
 pub(super) fn sized_column(column: Div, width: ColumnWidth) -> Div {
@@ -690,13 +710,21 @@ pub(super) fn selectable(
 }
 
 fn image_view(image: &CardImage, id: &str, context: &CardContext) -> AnyElement {
+    let state = context.cx.global::<AppHandle>().0.read(context.cx);
+    let cached = state.directory.image(&image.url).cloned();
+    let max_width = CARD_FULL_WIDTH - 2. * CARD_PADDING;
     let width = match (image.width, image.height, named_image_width(image.size)) {
         (Some(width), _, _) => width,
         (None, Some(height), _) => height,
         (None, None, Some(width)) => width,
-        (None, None, None) => MEDIUM_IMAGE,
+        (None, None, None) => cached
+            .as_ref()
+            .and_then(|entry| entry.size)
+            .map(|(w, _)| w as f32)
+            .filter(|w| *w > 0.)
+            .unwrap_or(MEDIUM_IMAGE),
     }
-    .min(CARD_FULL_WIDTH - 2. * CARD_PADDING);
+    .min(max_width);
     let height = fixed_image_height(image.height, image.person, width);
     let radius = px(if image.person {
         width.min(height.unwrap_or(width)) / 2.
@@ -723,8 +751,6 @@ fn image_view(image: &CardImage, id: &str, context: &CardContext) -> AnyElement 
     // failed download (a host the session cannot reach), and for plain http. Its size is known only once
     // decoded and nothing measures the row again then, so it keeps the square box such pictures had
     // before; a bar image wants the engine path.
-    let state = context.cx.global::<AppHandle>().0.read(context.cx);
-    let cached = state.directory.image(&image.url).cloned();
     let engine_loads = is_account_image_url(&image.url)
         || (image.url.starts_with("https://")
             && state.loads_public_images()

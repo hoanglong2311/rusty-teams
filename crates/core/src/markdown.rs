@@ -9,11 +9,12 @@ static CODE_FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)```[^\n`]*\n(.*?)```").unwrap());
 static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([^`\n]+)`").unwrap());
 static BOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*([^*\n]+)\*\*").unwrap());
-static LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)").unwrap());
 
 static MENTION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<at>([^<>\n]{1,100})</at>").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)<at(?:\s+([^>]*))?>([^<>\n]{1,100})</at>").unwrap());
+static MENTION_ID_ATTR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\bid\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)'|([^\s"'=<>`]+))"#).unwrap()
+});
 
 const LIST_MARKER: &str = "- ";
 
@@ -112,6 +113,14 @@ fn flush_list(html: &mut String, run: &mut Vec<&str>, dialect: Dialect) {
     html.push_str("</ul>");
 }
 
+fn extract_mention_id(attrs: Option<&str>) -> Option<&str> {
+    let caps = MENTION_ID_ATTR.captures(attrs?)?;
+    caps.get(1)
+        .or_else(|| caps.get(2))
+        .or_else(|| caps.get(3))
+        .map(|m| m.as_str())
+}
+
 pub(crate) fn split_mentions(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut position = 0;
@@ -121,8 +130,8 @@ pub(crate) fn split_mentions(text: &str) -> Vec<Span> {
             spans.push(Span::Text(text[position..whole.start()].to_owned()));
         }
         spans.push(Span::Mention {
-            name: mention[1].trim().to_owned(),
-            id: None,
+            name: mention[2].trim().to_owned(),
+            id: extract_mention_id(mention.get(1).map(|m| m.as_str())).map(str::to_owned),
         });
         position = whole.end();
     }
@@ -141,8 +150,14 @@ fn inline_html(text: &str, dialect: Dialect) -> String {
     for mention in MENTION.captures_iter(text) {
         let whole = mention.get(0).expect("group 0 always exists");
         html.push_str(&inline_markdown(&text[position..whole.start()], dialect));
-        html.push_str("<at>");
-        html.push_str(&escape_html(&mention[1]));
+        if let Some(id) = extract_mention_id(mention.get(1).map(|m| m.as_str())) {
+            html.push_str("<at id=\"");
+            html.push_str(&escape_html(id));
+            html.push_str("\">");
+        } else {
+            html.push_str("<at>");
+        }
+        html.push_str(&escape_html(&mention[2]));
         html.push_str("</at>");
         position = whole.end();
     }
@@ -152,12 +167,90 @@ fn inline_html(text: &str, dialect: Dialect) -> String {
 
 fn inline_markdown(text: &str, dialect: Dialect) -> String {
     let escaped = plain_text_to_html(text);
-    let coded = INLINE_CODE.replace_all(&escaped, "<code>${1}</code>");
-    let bolded = BOLD.replace_all(&coded, "<b>${1}</b>");
+    let mut bolded = INLINE_CODE.replace_all(&escaped, "<code>${1}</code>").into_owned();
+    for _ in 0..3 {
+        let next = BOLD.replace_all(&bolded, "<b>${1}</b>");
+        if next == bolded {
+            break;
+        }
+        bolded = next.into_owned();
+    }
     let styled = match dialect {
-        Dialect::Message => bolded.into_owned(),
+        Dialect::Message => bolded,
         Dialect::Card => italicize(&bolded),
     };
-    LINK.replace_all(&styled, r#"<a href="${2}">${1}</a>"#)
-        .into_owned()
+    replace_markdown_links(&styled)
+}
+
+fn replace_markdown_links(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < text.len() {
+        if text[index..].starts_with("<code>")
+            && let Some(close) = text[index..].find("</code>")
+        {
+            let end = index + close + "</code>".len();
+            out.push_str(&text[index..end]);
+            index = end;
+            continue;
+        }
+        if text.as_bytes()[index] == b'['
+            && let Some((label_end, url_start, url_end)) = parse_bracket_link(text, index)
+        {
+            out.push_str("<a href=\"");
+            out.push_str(&text[url_start..url_end]);
+            out.push_str("\">");
+            out.push_str(&text[index + 1..label_end]);
+            out.push_str("</a>");
+            index = url_end + 1;
+            continue;
+        }
+        let ch = text[index..].chars().next().expect("valid utf8");
+        out.push(ch);
+        index += ch.len_utf8();
+    }
+    out
+}
+
+fn parse_bracket_link(text: &str, open: usize) -> Option<(usize, usize, usize)> {
+    let mut depth = 0usize;
+    let mut label_end = None;
+    for (offset, ch) in text[open..].char_indices() {
+        if ch == '\n' || text[open + offset..].starts_with("<br>") {
+            return None;
+        }
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    label_end = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let label_end = label_end?;
+    if label_end <= open + 1 {
+        return None;
+    }
+    let after_label = &text[label_end + 1..];
+    if !after_label.starts_with("(https://") && !after_label.starts_with("(http://") {
+        return None;
+    }
+    let url_start = label_end + 2;
+    let url_tail = &text[url_start..];
+    let mut url_rel_end = None;
+    for (offset, ch) in url_tail.char_indices() {
+        if ch.is_whitespace() || ch == '<' || ch == '>' {
+            return None;
+        }
+        if ch == ')' {
+            url_rel_end = Some(offset);
+            break;
+        }
+    }
+    let url_rel_end = url_rel_end?;
+    Some((label_end, url_start, url_start + url_rel_end))
 }
