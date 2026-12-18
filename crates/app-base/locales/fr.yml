@@ -119,6 +119,7 @@ settings:
     language: LANGUE
     regional_format: FORMAT RÉGIONAL
     theme: THÈME
+    app_icon: "ICÔNE DE L'APPLICATION"
     appearance_and_sound: APPARENCE ET SON
     sound: SON
     spellcheck: "CORRECTION ORTHOGRAPHIQUE"
@@ -299,6 +300,13 @@ settings:
   appearance:
     color_scheme: Jeu de couleurs
     color_scheme_detail: Les couleurs de Rusty Teams
+    app_icon: "Icône de l'application"
+    app_icon_detail: Image personnalisée pour le Dock, la zone de notification et les fenêtres
+    app_icon_choose: Choisir une image
+    app_icon_reset: Rétablir par défaut
+    app_icon_wrong_type: "Choisissez une image PNG, JPG, WebP, GIF, BMP ou ICO."
+    app_icon_too_large: "L'image est trop volumineuse (10 Mio max.)."
+    app_icon_unreadable: "Impossible de lire cette image."
     theme: Thème
     theme_detail: Le thème de Teams
     theme_follow_os: "Suivre le thème du système d'exploitation"

@@ -119,6 +119,7 @@ settings:
     language: DİL
     regional_format: BÖLGESEL BİÇİM
     theme: TEMA
+    app_icon: UYGULAMA SİMGESİ
     appearance_and_sound: GÖRÜNÜM VE SES
     sound: SES
     spellcheck: "YAZIM DENETİMİ"
@@ -299,6 +300,13 @@ settings:
   appearance:
     color_scheme: Renk şeması
     color_scheme_detail: Rusty Teams için kullanılacak renkler
+    app_icon: Uygulama simgesi
+    app_icon_detail: Dock, sistem tepsisi ve pencereler için özel görsel
+    app_icon_choose: Görsel seç
+    app_icon_reset: Varsayılana sıfırla
+    app_icon_wrong_type: "PNG, JPG, WebP, GIF, BMP veya ICO görseli seçin."
+    app_icon_too_large: "Görsel çok büyük (en fazla 10 MiB)."
+    app_icon_unreadable: "Bu görsel okunamadı."
     theme: Tema
     theme_detail: Teams için kullanılacak tema
     theme_follow_os: İşletim sistemi temasını izle

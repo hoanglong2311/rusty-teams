@@ -119,6 +119,7 @@ settings:
     language: JAZYK
     regional_format: MIESTNE FORMÁTY
     theme: TÉMA
+    app_icon: IKONA APLIKÁCIE
     appearance_and_sound: VZHĽAD A ZVUK
     sound: ZVUK
     spellcheck: KONTROLA PRAVOPISU
@@ -299,6 +300,13 @@ settings:
   appearance:
     color_scheme: Farebná schéma
     color_scheme_detail: Farby používané v aplikácii Rusty Teams
+    app_icon: Ikona aplikácie
+    app_icon_detail: Vlastný obrázok pre Dock, lištu a okná
+    app_icon_choose: Vybrať obrázok
+    app_icon_reset: Obnoviť predvolenú
+    app_icon_wrong_type: "Vyberte obrázok PNG, JPG, WebP, GIF, BMP alebo ICO."
+    app_icon_too_large: "Obrázok je príliš veľký (max. 10 MiB)."
+    app_icon_unreadable: "Tento obrázok sa nepodarilo načítať."
     theme: Téma
     theme_detail: Téma používaná v aplikácii Teams
     theme_follow_os: Prispôsobiť téme operačného systému

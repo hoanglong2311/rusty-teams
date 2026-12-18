@@ -119,6 +119,7 @@ settings:
     language: МОВА
     regional_format: РЕГІОНАЛЬНИЙ ФОРМАТ
     theme: ТЕМА
+    app_icon: ЗНАЧОК ПРОГРАМИ
     appearance_and_sound: ВИГЛЯД І ЗВУК
     sound: ЗВУК
     spellcheck: "ПЕРЕВІРКА ОРФОГРАФІЇ"
@@ -299,6 +300,13 @@ settings:
   appearance:
     color_scheme: Колірна схема
     color_scheme_detail: Кольори для Rusty Teams
+    app_icon: Значок програми
+    app_icon_detail: Власне зображення для Dock, трею та вікон
+    app_icon_choose: Вибрати зображення
+    app_icon_reset: Скинути за замовчуванням
+    app_icon_wrong_type: "Виберіть зображення PNG, JPG, WebP, GIF, BMP або ICO."
+    app_icon_too_large: "Зображення завелике (макс. 10 МіБ)."
+    app_icon_unreadable: "Не вдалося прочитати це зображення."
     theme: Тема
     theme_detail: Тема для Teams
     theme_follow_os: Як в операційній системі

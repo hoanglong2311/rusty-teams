@@ -20,6 +20,8 @@ mod linux_tray;
 mod macos_audio_device;
 #[cfg(target_os = "macos")]
 mod macos_badge;
+#[cfg(target_os = "macos")]
+mod macos_icon;
 #[cfg(not(windows))]
 mod stub;
 #[cfg(target_os = "linux")]
@@ -35,6 +37,8 @@ pub use linux_notifications::{
 pub use linux_tray::Tray;
 #[cfg(target_os = "macos")]
 pub use macos_badge::LauncherBadge;
+#[cfg(target_os = "macos")]
+pub use macos_icon::set_app_icon;
 #[cfg(not(windows))]
 pub use stub::*;
 

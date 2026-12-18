@@ -1,7 +1,10 @@
 use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::rows::{Choice, ROW_INSET, caption, control_row, radio, select_with_width, titled};
+use super::rows::{
+    Choice, ROW_INSET, caption, control_row, radio, row, select_with_width, text_button, titled,
+};
 use crate::active_appearance;
 use crate::active_locale;
 use crate::app_state::AppState;
@@ -69,6 +72,9 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
             })
         })
         .collect();
+    let app_for_choose = app.clone();
+    let app_for_reset = app.clone();
+    let custom_icon_set = active_appearance::has_custom_icon(cx);
     v_flex()
         .w_full()
         .child(caption(&tr("settings.caption.language")))
@@ -102,6 +108,87 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
             tr("settings.appearance.color_scheme_detail"),
             scheme_tiles,
         ))
+        .child(caption(tr("settings.caption.app_icon")))
+        .child(
+            row()
+                .child(
+                    div()
+                        .size(px(48.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(10.))
+                        .bg(theme::surface_raised())
+                        .border_1()
+                        .border_color(theme::border())
+                        .overflow_hidden()
+                        .child(img(active_appearance::app_icon_image(cx)).size(px(40.))),
+                )
+                .child(titled(
+                    tr("settings.appearance.app_icon"),
+                    tr("settings.appearance.app_icon_detail"),
+                    theme::text_muted(),
+                ))
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .gap(px(8.))
+                        .child(
+                            text_button(
+                                "settings-app-icon-choose",
+                                tr("settings.appearance.app_icon_choose"),
+                            )
+                            .on_click(move |_, _, cx| {
+                                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                                    files: true,
+                                    directories: false,
+                                    multiple: false,
+                                    prompt: None,
+                                });
+                                let app = app_for_choose.clone();
+                                cx.spawn(async move |cx| {
+                                    let Ok(Ok(Some(paths))) = receiver.await else {
+                                        return;
+                                    };
+                                    let Some(path) = paths.into_iter().next() else {
+                                        return;
+                                    };
+                                    let prepared = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            app_base::custom_icon::prepare_from_path(&path)
+                                        })
+                                        .await;
+                                    cx.update(|cx| match prepared {
+                                        Ok(icon) => {
+                                            let store = app.read(cx).store.clone();
+                                            active_appearance::set_custom_icon(icon, &store, cx);
+                                        }
+                                        Err(err) => {
+                                            app.update(cx, |state, cx| {
+                                                state.raise_notice(tr(err.locale_key()), None, cx);
+                                            });
+                                        }
+                                    });
+                                })
+                                .detach();
+                            }),
+                        )
+                        .when(custom_icon_set, |actions| {
+                            actions.child(
+                                text_button(
+                                    "settings-app-icon-reset",
+                                    tr("settings.appearance.app_icon_reset"),
+                                )
+                                .on_click(move |_, _, cx| {
+                                    let store = app_for_reset.read(cx).store.clone();
+                                    active_appearance::clear_custom_icon(&store, cx);
+                                }),
+                            )
+                        }),
+                ),
+        )
 }
 
 fn choice_group(

@@ -369,7 +369,7 @@ fn main() {
             .detach();
             theme::load_fonts(cx);
             active_appearance::install(&store, cx);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             if !mode.demo {
                 active_appearance::show_app_icon_on_desktop(cx);
             }
