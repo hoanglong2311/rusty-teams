@@ -385,6 +385,7 @@ fn bubble(
     cx: &App,
 ) -> Stateful<Div> {
     let corners = bubble_corners(own, row.series);
+    let slack_flat = crate::views::xmas::flat_layout(cx);
     let jumbo = row.jumbo.as_deref().filter(|_| {
         !row.deleted && matches!(row.delivery, Delivery::Delivered | Delivery::Sending)
     });
@@ -404,7 +405,7 @@ fn bubble(
                 .rounded_tr(px(corners.top_right))
                 .rounded_br(px(corners.bottom_right))
                 .rounded_bl(px(corners.bottom_left))
-                .px(px(BUBBLE_PADDING_X))
+                .px(px(if slack_flat { 2. } else { BUBBLE_PADDING_X }))
                 .py(px(bubble_padding_y(extras.compact)))
         })
         .text_size(px(BODY_SIZE))
@@ -419,7 +420,7 @@ fn bubble(
     let failed = matches!(row.delivery, Delivery::Failed(_));
     let scheduled = matches!(row.delivery, Delivery::Scheduled(_));
     element = element
-        .when(!scheduled && jumbo.is_none(), |bubble| {
+        .when(!scheduled && jumbo.is_none() && !slack_flat, |bubble| {
             bubble.bg(if own && !failed {
                 theme::bubble_own()
             } else {
@@ -882,6 +883,7 @@ fn others_row(
     let reaction_proposal = extras.reaction_proposal.take();
     let first = !row.series.has_prev;
     let author = bot.map_or_else(|| row.author.clone(), |bot| bot.name.clone());
+    let slack_flat = crate::views::xmas::flat_layout(cx);
     let profile_user = row.sender_id.as_deref().filter(|_| bot.is_none());
     let mut column = v_flex()
         .gap(px(if extras.compact { 1. } else { 2. }))
@@ -903,9 +905,17 @@ fn others_row(
                     div().id(ElementId::Name(format!("author-{index}").into())),
                     profile_user,
                 )
-                .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme::text_soft())
+                .text_size(px(if slack_flat { 15. } else { 12. }))
+                .font_weight(if slack_flat {
+                    FontWeight::BLACK
+                } else {
+                    FontWeight::SEMIBOLD
+                })
+                .text_color(if slack_flat {
+                    theme::text_strong()
+                } else {
+                    theme::text_soft()
+                })
                 .child(author.clone()),
             ),
         );
@@ -1060,7 +1070,8 @@ pub fn render_message_row(
     if row.new_marker {
         container = container.child(new_marker());
     }
-    let body = if own {
+    let slack_flat = crate::views::xmas::flat_layout(cx);
+    let body = if own && !slack_flat {
         own_row(row, index, directory, delivery, extras, cx)
     } else {
         others_row(row, index, directory, bot.as_ref(), delivery, extras, cx)

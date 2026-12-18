@@ -161,11 +161,19 @@ fn item_element(item: &RailItem, active: bool) -> Stateful<Div> {
         .when(!active, |button| {
             button.hover(|button| button.bg(theme::row_hover()))
         })
-        .child(if active {
-            filled_icon(item.icon, ICON_SIZE, color)
-        } else {
-            icon(item.icon, ICON_SIZE, color)
-        })
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .child(if active {
+                    filled_icon(item.icon, ICON_SIZE, color)
+                } else {
+                    icon(item.icon, ICON_SIZE, color)
+                })
+                .when(active && super::xmas::slack_selection(), |glyph| {
+                    glyph.child(super::xmas::hat_on(ICON_SIZE))
+                }),
+        )
         .child(
             div()
                 .max_w(px(RAIL_ITEM_WIDTH - 2. * LABEL_INSET))

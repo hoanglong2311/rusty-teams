@@ -114,6 +114,7 @@ pub mod transfer_picker;
 pub mod translation_line;
 pub mod video_viewer;
 pub mod window_zoom;
+pub mod xmas;
 
 pub use app_ui_kit::{
     card_chart, channel_tabs, draft_style, reaction_proposal_pill, scroll_edge, widgets,
