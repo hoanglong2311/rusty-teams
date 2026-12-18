@@ -1,8 +1,8 @@
 use serde_json::json;
 use teams_core::{
     AdaptiveCard, CardAction, CardActionIcon, CardActionKind, CardElement, ColumnWidth,
-    ExecuteTrigger, IconSize, ImageSize, Span, TextColor, TextSize, ToggleTarget,
-    VerticalAlignment, card_content_text, is_account_image_url,
+    ExecuteTrigger, IconSize, ImageSize, MentionInfo, PROFILE_LINK_PREFIX, Span, TextColor,
+    TextSize, ToggleTarget, VerticalAlignment, card_content_text, is_account_image_url,
 };
 
 fn digest_card() -> String {
@@ -639,4 +639,128 @@ fn proxied_and_ams_card_images_need_the_account() {
         "https://eu-api.asm.skype.com/v1/objects/0-example/views/imgo"
     ));
     assert!(!is_account_image_url("https://img.example/bar.png"));
+}
+
+#[test]
+fn indexed_at_mentions_parse_in_text_fact_and_rich_text() {
+    let card = parse(json!({"body": [
+        {"type": "TextBlock", "text": "Kudos, <at id=\"0\">ada</at>!"},
+        {"type": "FactSet", "facts": [{"title": "Owner", "value": "<at id='1'>bob</at>"}]},
+        {"type": "RichTextBlock", "inlines": [{"type": "TextRun", "text": "cc <at id=\"2\">cy</at>"}]}
+    ]}));
+    let CardElement::Text(text) = &card.items[0].element else {
+        panic!("text")
+    };
+    assert_eq!(
+        text.spans,
+        vec![
+            Span::Text("Kudos, ".into()),
+            Span::Mention {
+                name: "ada".into(),
+                id: Some("0".into()),
+            },
+            Span::Text("!".into()),
+        ]
+    );
+    let CardElement::Facts(facts) = &card.items[1].element else {
+        panic!("facts")
+    };
+    assert_eq!(
+        facts[0].value,
+        vec![Span::Mention {
+            name: "bob".into(),
+            id: Some("1".into()),
+        }]
+    );
+    let CardElement::Text(rich) = &card.items[2].element else {
+        panic!("rich")
+    };
+    assert_eq!(
+        rich.spans,
+        vec![
+            Span::Text("cc ".into()),
+            Span::Mention {
+                name: "cy".into(),
+                id: Some("2".into()),
+            },
+        ]
+    );
+}
+
+#[test]
+fn resolve_mentions_replaces_names_and_links_profiles_including_nested_cards() {
+    let mut card = parse(json!({
+        "body": [{
+            "type": "Container",
+            "items": [{"type": "TextBlock", "text": "Hi <at id=\"0\">ada@example.test</at>"}]
+        }],
+        "actions": [{
+            "type": "Action.ShowCard",
+            "title": "Details",
+            "card": {
+                "body": [{"type": "TextBlock", "text": "Reviewer: <at id=\"0\">ada@example.test</at>"}]
+            }
+        }]
+    }));
+    card.resolve_mentions(&[MentionInfo {
+        user_id: Some("u-1".into()),
+        name: "Ada Example".into(),
+        id: Some(0),
+        target_id: Some("u-1".into()),
+        group: false,
+        group_kind: None,
+    }]);
+
+    let CardElement::Container { items, .. } = &card.items[0].element else {
+        panic!("container")
+    };
+    let CardElement::Text(outer_text) = &items[0].element else {
+        panic!("outer text")
+    };
+    assert!(outer_text.spans.contains(&Span::Mention {
+        name: "Ada Example".into(),
+        id: Some(format!("{PROFILE_LINK_PREFIX}u-1")),
+    }));
+
+    let CardActionKind::ShowCard(nested) = &card.actions[0].kind else {
+        panic!("showcard")
+    };
+    let CardElement::Text(nested_text) = &nested.items[0].element else {
+        panic!("nested text")
+    };
+    assert!(nested_text.spans.contains(&Span::Mention {
+        name: "Ada Example".into(),
+        id: Some(format!("{PROFILE_LINK_PREFIX}u-1")),
+    }));
+}
+
+#[test]
+fn card_level_msteams_entities_resolve_alias_mentions() {
+    for teams_key in ["msteams", "msTeams"] {
+        let card = parse(json!({
+            "type": "AdaptiveCard",
+            teams_key: {
+                "entities": [{
+                    "type": "mention",
+                    "text": "<at>ada@example.test</at>",
+                    "mentioned": {"id": "29:1abc", "name": "Ada Example"}
+                }]
+            },
+            "body": [{"type": "TextBlock", "text": "Hi <at>ada@example.test</at>!"}]
+        }));
+        let CardElement::Text(text) = &card.items[0].element else {
+            panic!("text")
+        };
+        assert_eq!(
+            text.spans,
+            vec![
+                Span::Text("Hi ".into()),
+                Span::Mention {
+                    name: "Ada Example".into(),
+                    id: None,
+                },
+                Span::Text("!".into()),
+            ]
+        );
+    }
 }

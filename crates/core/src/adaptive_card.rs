@@ -556,14 +556,19 @@ impl AdaptiveCard {
             .get("msTeams")
             .and_then(|settings| string_field(settings, "width"))
             .is_some_and(|width| width.eq_ignore_ascii_case("full"));
-        Some(AdaptiveCard {
+        let mut card = AdaptiveCard {
             full_width,
             items,
             actions,
             select_action: parse_select_action(root),
             refresh: parse_refresh(root),
             layout: ContainerLayout::parse(root),
-        })
+        };
+        let card_mentions = parse_card_mention_entities(object);
+        if !card_mentions.is_empty() {
+            card.resolve_card_entities(&card_mentions);
+        }
+        Some(card)
     }
 
     /// Initial visibility of every element and action that has an id, nested cards included.
@@ -606,6 +611,238 @@ impl AdaptiveCard {
         let mut urls = Vec::new();
         collect_image_urls(&self.items, &self.actions, &mut urls);
         urls
+    }
+
+    pub fn resolve_mentions(&mut self, mentions: &[crate::stored::MentionInfo]) {
+        if mentions.is_empty() {
+            return;
+        }
+        visit_card_mentions(self, &|name, id| {
+            let Some(parsed) = id.as_deref().and_then(|raw| raw.parse::<i64>().ok()) else {
+                return;
+            };
+            let Some(info) = mentions.iter().find(|info| info.id == Some(parsed)) else {
+                return;
+            };
+            if !info.name.trim().is_empty() {
+                *name = info.name.clone();
+            }
+            if let Some(user_id) = info.user_id.as_deref() {
+                *id = Some(format!("{}{user_id}", crate::stored::PROFILE_LINK_PREFIX));
+            }
+        });
+    }
+
+    fn resolve_card_entities(&mut self, entities: &[CardMentionEntity]) {
+        visit_card_mentions(self, &|name, _id| {
+            let trimmed = name.trim();
+            if let Some(entity) = entities.iter().find(|entity| entity.alias == trimmed) {
+                *name = entity.display_name.clone();
+            }
+        });
+    }
+}
+
+struct CardMentionEntity {
+    alias: String,
+    display_name: String,
+}
+
+fn parse_card_mention_entities(object: &Map<String, Value>) -> Vec<CardMentionEntity> {
+    let mut entities = Vec::new();
+    for key in ["msteams", "msTeams"] {
+        let Some(entries) = object
+            .get(key)
+            .and_then(|settings| settings.get("entities"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for entry in entries {
+            let Some(kind) = string_field(entry, "type") else {
+                continue;
+            };
+            if !kind.eq_ignore_ascii_case("mention") {
+                continue;
+            }
+            let Some(raw_text) = string_field(entry, "text") else {
+                continue;
+            };
+            let alias = strip_at_wrapper(raw_text);
+            if alias.is_empty() {
+                continue;
+            }
+            let Some(display_name) = entry
+                .get("mentioned")
+                .and_then(|mentioned| string_field(mentioned, "name"))
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+            else {
+                continue;
+            };
+            entities.push(CardMentionEntity {
+                alias: alias.to_owned(),
+                display_name: display_name.to_owned(),
+            });
+        }
+    }
+    entities
+}
+
+fn strip_at_wrapper(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 4 && trimmed[..3].eq_ignore_ascii_case("<at") {
+        let rest = &trimmed[3..];
+        let boundary_ok = rest.starts_with('>') || rest.chars().next().is_some_and(char::is_whitespace);
+        if boundary_ok
+            && let Some(open_end) = trimmed.find('>')
+            && trimmed.len() >= 5
+            && trimmed[trimmed.len() - 5..].eq_ignore_ascii_case("</at>")
+            && open_end + 1 <= trimmed.len() - 5
+        {
+            return trimmed[open_end + 1..trimmed.len() - 5].trim();
+        }
+    }
+    trimmed
+}
+
+fn visit_card_mentions(
+    card: &mut AdaptiveCard,
+    update: &impl Fn(&mut String, &mut Option<String>),
+) {
+    visit_items_mentions(&mut card.items, update);
+    visit_actions_mentions(&mut card.actions, update);
+    if let Some(action) = card.select_action.as_mut() {
+        visit_action_mentions(action, update);
+    }
+}
+
+fn visit_items_mentions(
+    items: &mut [CardItem],
+    update: &impl Fn(&mut String, &mut Option<String>),
+) {
+    for item in items {
+        match &mut item.element {
+            CardElement::Text(text) => visit_spans_mentions(&mut text.spans, update),
+            CardElement::Facts(facts) => {
+                for fact in facts {
+                    visit_spans_mentions(&mut fact.value, update);
+                }
+            }
+            CardElement::Image(image) => {
+                if let Some(action) = image.select_action.as_mut() {
+                    visit_action_mentions(action, update);
+                }
+            }
+            CardElement::ImageSet(images) => {
+                for image in images {
+                    if let Some(action) = image.select_action.as_mut() {
+                        visit_action_mentions(action, update);
+                    }
+                }
+            }
+            CardElement::Icon(icon) => {
+                if let Some(action) = icon.select_action.as_mut() {
+                    visit_action_mentions(action, update);
+                }
+            }
+            CardElement::CompoundButton(button) => {
+                if let Some(action) = button.select_action.as_mut() {
+                    visit_action_mentions(action, update);
+                }
+            }
+            CardElement::Columns { columns, .. } => {
+                for column in columns {
+                    visit_items_mentions(&mut column.items, update);
+                    if let Some(action) = column.select_action.as_mut() {
+                        visit_action_mentions(action, update);
+                    }
+                }
+            }
+            CardElement::Container {
+                items,
+                select_action,
+                ..
+            } => {
+                visit_items_mentions(items, update);
+                if let Some(action) = select_action.as_mut() {
+                    visit_action_mentions(action, update);
+                }
+            }
+            CardElement::Table(table) => {
+                for row in &mut table.rows {
+                    for cell in &mut row.cells {
+                        visit_items_mentions(&mut cell.items, update);
+                        if let Some(action) = cell.select_action.as_mut() {
+                            visit_action_mentions(action, update);
+                        }
+                    }
+                }
+            }
+            CardElement::Carousel(carousel) => {
+                for page in &mut carousel.pages {
+                    visit_items_mentions(&mut page.items, update);
+                    if let Some(action) = page.select_action.as_mut() {
+                        visit_action_mentions(action, update);
+                    }
+                }
+            }
+            CardElement::Actions(actions) => visit_actions_mentions(actions, update),
+            _ => {}
+        }
+    }
+}
+
+fn visit_actions_mentions(
+    actions: &mut [CardAction],
+    update: &impl Fn(&mut String, &mut Option<String>),
+) {
+    for action in actions {
+        visit_action_mentions(action, update);
+    }
+}
+
+fn visit_action_mentions(
+    action: &mut CardAction,
+    update: &impl Fn(&mut String, &mut Option<String>),
+) {
+    if let CardActionKind::ShowCard(card) = &mut action.kind {
+        visit_card_mentions(card, update);
+    }
+}
+
+fn visit_spans_mentions(
+    spans: &mut [Span],
+    update: &impl Fn(&mut String, &mut Option<String>),
+) {
+    for span in spans {
+        match span {
+            Span::Bold(children)
+            | Span::Italic(children)
+            | Span::Strike(children)
+            | Span::Superscript(children)
+            | Span::Subscript(children)
+            | Span::Sized(_, children)
+            | Span::Underline(children)
+            | Span::Colored { children, .. }
+            | Span::Indent { children, .. }
+            | Span::Heading { children, .. }
+            | Span::Quote { children, .. }
+            | Span::BlockQuote(children)
+            | Span::Link { children, .. } => visit_spans_mentions(children, update),
+            Span::List { items, .. } => {
+                for item in items {
+                    visit_spans_mentions(item, update);
+                }
+            }
+            Span::Table { rows, .. } => {
+                for cell in rows.iter_mut().flatten() {
+                    visit_spans_mentions(cell, update);
+                }
+            }
+            Span::Mention { name, id } => update(name, id),
+            _ => {}
+        }
     }
 }
 

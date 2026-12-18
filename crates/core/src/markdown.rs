@@ -13,7 +13,10 @@ static LINK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)").unwrap());
 
 static MENTION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<at>([^<>\n]{1,100})</at>").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)<at(?:\s+([^>]*))?>([^<>\n]{1,100})</at>").unwrap());
+static MENTION_ID_ATTR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\bid\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)'|([^\s"'=<>`]+))"#).unwrap()
+});
 
 const LIST_MARKER: &str = "- ";
 
@@ -112,6 +115,14 @@ fn flush_list(html: &mut String, run: &mut Vec<&str>, dialect: Dialect) {
     html.push_str("</ul>");
 }
 
+fn extract_mention_id(attrs: Option<&str>) -> Option<&str> {
+    let caps = MENTION_ID_ATTR.captures(attrs?)?;
+    caps.get(1)
+        .or_else(|| caps.get(2))
+        .or_else(|| caps.get(3))
+        .map(|m| m.as_str())
+}
+
 pub(crate) fn split_mentions(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut position = 0;
@@ -121,8 +132,8 @@ pub(crate) fn split_mentions(text: &str) -> Vec<Span> {
             spans.push(Span::Text(text[position..whole.start()].to_owned()));
         }
         spans.push(Span::Mention {
-            name: mention[1].trim().to_owned(),
-            id: None,
+            name: mention[2].trim().to_owned(),
+            id: extract_mention_id(mention.get(1).map(|m| m.as_str())).map(str::to_owned),
         });
         position = whole.end();
     }
@@ -141,8 +152,14 @@ fn inline_html(text: &str, dialect: Dialect) -> String {
     for mention in MENTION.captures_iter(text) {
         let whole = mention.get(0).expect("group 0 always exists");
         html.push_str(&inline_markdown(&text[position..whole.start()], dialect));
-        html.push_str("<at>");
-        html.push_str(&escape_html(&mention[1]));
+        if let Some(id) = extract_mention_id(mention.get(1).map(|m| m.as_str())) {
+            html.push_str("<at id=\"");
+            html.push_str(&escape_html(id));
+            html.push_str("\">");
+        } else {
+            html.push_str("<at>");
+        }
+        html.push_str(&escape_html(&mention[2]));
         html.push_str("</at>");
         position = whole.end();
     }

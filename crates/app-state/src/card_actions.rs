@@ -239,7 +239,7 @@ impl AppState {
     }
 
     pub fn replace_card(&mut self, scope: &CardScope, json: &str, cx: &mut Context<Self>) -> bool {
-        let Some(card) = AdaptiveCard::parse(json) else {
+        let Some(mut card) = AdaptiveCard::parse(json) else {
             return false;
         };
         self.cards.clear_card(&scope.card_key());
@@ -265,6 +265,7 @@ impl AppState {
             return false;
         };
         let mut cards = adaptive_cards(&record);
+        card.resolve_mentions(&teams_core::mentions(&record));
         match cards.get_mut(scope.card_index) {
             Some(slot) => *slot = card,
             None => cards.push(card),
