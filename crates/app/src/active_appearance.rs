@@ -176,6 +176,8 @@ pub fn toggle_frost_navy_xmas(store: &Store, cx: &mut App) {
     };
     store_settings(settings, store, cx);
     restyle(cx);
+}
+
 pub fn set_custom_icon(icon: CustomAppIcon, store: &Store, cx: &mut App) {
     custom_icon::save(store, &icon);
     let image = Arc::new(Image::from_bytes(ImageFormat::Png, icon.ui_png().to_vec()));
