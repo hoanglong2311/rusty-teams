@@ -7,6 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::caldav_form::{CalDavForm, IcsForm};
+use super::custom_theme::CustomThemeStudio;
 use super::devices::DevicesView;
 use super::google_client_form::GoogleClientForm;
 use super::help::HelpView;
@@ -74,10 +75,11 @@ pub struct SettingsDialog {
     google_client: Option<Entity<GoogleClientForm>>,
     caldav: Option<Entity<CalDavForm>>,
     ics: Option<Entity<IcsForm>>,
+    custom_theme: Option<Entity<CustomThemeStudio>>,
     body_scroll: ScrollHandle,
     focus_handle: FocusHandle,
     search: Entity<InputState>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl EventEmitter<SettingsDialogEvent> for SettingsDialog {}
@@ -95,6 +97,7 @@ impl SettingsDialog {
         let subscriptions = [
             cx.observe(&center, |_, _, cx| cx.notify()),
             cx.observe(&app, |_, _, cx| cx.notify()),
+            cx.observe_global::<crate::active_appearance::ActiveAppearance>(|_, cx| cx.notify()),
             cx.subscribe_in(
                 &search,
                 window,
@@ -118,6 +121,7 @@ impl SettingsDialog {
             google_client: None,
             caldav: None,
             ics: None,
+            custom_theme: None,
             body_scroll: ScrollHandle::new(),
             focus_handle,
             search,
@@ -133,6 +137,14 @@ impl SettingsDialog {
             self.body_scroll = ScrollHandle::new();
         }
         self.section = section;
+        if section == SettingsSection::Appearance {
+            if self.custom_theme.is_none() {
+                let app = self.app.clone();
+                self.custom_theme = Some(cx.new(|cx| CustomThemeStudio::new(app, window, cx)));
+            }
+        } else {
+            self.custom_theme = None;
+        }
         if section == SettingsSection::Devices {
             if self.devices.is_none() {
                 let app = self.app.clone();
@@ -224,7 +236,9 @@ impl SettingsDialog {
             SettingsSection::Notifications => {
                 notifications::render(&self.center, &self.app, cx).into_any_element()
             }
-            SettingsSection::Appearance => appearance::render(&self.app, cx).into_any_element(),
+            SettingsSection::Appearance => {
+                appearance::render(&self.app, self.custom_theme.as_ref(), cx).into_any_element()
+            }
             SettingsSection::Chats => chats::render(&self.app, cx).into_any_element(),
             SettingsSection::Calls => calls::render(&self.center, cx).into_any_element(),
             SettingsSection::Calendar => calendar::render_view(&self.app, cx).into_any_element(),

@@ -120,6 +120,7 @@ settings:
     regional_format: 区域格式
     theme: 主题
     app_icon: 应用图标
+    custom_theme: "自定义主题"
     appearance_and_sound: 外观和声音
     sound: 声音
     spellcheck: 拼写检查
@@ -307,6 +308,23 @@ settings:
     app_icon_wrong_type: "请选择 PNG、JPG、WebP、GIF、BMP 或 ICO 图片。"
     app_icon_too_large: "图片过大（上限 10 MiB）。"
     app_icon_unreadable: "无法读取该图片。"
+    custom_theme: "从图片创建自定义主题"
+    custom_theme_detail: "上传图片作为模糊背景并自动提取主题配色"
+    custom_theme_upload: "上传图片"
+    custom_theme_disable: "使用内置主题"
+    custom_theme_name: "主题名称"
+    custom_theme_save_name: "保存名称"
+    custom_theme_delete: "删除"
+    custom_theme_accent: "强调色"
+    custom_theme_accent_auto: "自动"
+    custom_theme_blur: "背景模糊"
+    custom_theme_opacity: "面板不透明度"
+    custom_theme_dim: "背景压暗"
+    custom_theme_reset: "恢复默认"
+    custom_theme_wrong_type: "请选择 PNG、JPG、WebP、GIF 或 BMP 图片。"
+    custom_theme_too_large: "图片过大（上限 20 MiB）。"
+    custom_theme_unreadable: "无法读取该图片。"
+    custom_theme_too_many: "最多可保存 20 个自定义主题。"
     theme: 主题
     theme_detail: Teams 使用的主题
     theme_follow_os: 跟随操作系统主题

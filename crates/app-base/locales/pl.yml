@@ -120,6 +120,7 @@ settings:
     regional_format: FORMAT REGIONALNY
     theme: MOTYW
     app_icon: IKONA APLIKACJI
+    custom_theme: "WŁASNY MOTYW"
     appearance_and_sound: WYGLĄD I DŹWIĘK
     sound: DŹWIĘK
     spellcheck: SPRAWDZANIE PISOWNI
@@ -307,6 +308,23 @@ settings:
     app_icon_wrong_type: "Wybierz obraz PNG, JPG, WebP, GIF, BMP lub ICO."
     app_icon_too_large: "Obraz jest za duży (maks. 10 MiB)."
     app_icon_unreadable: "Nie można odczytać tego obrazu."
+    custom_theme: "Własny motyw z obrazu"
+    custom_theme_detail: "Prześlij obraz jako rozmyte tło i automatycznie dobierz kolory motywu"
+    custom_theme_upload: "Prześlij obraz"
+    custom_theme_disable: "Użyj wbudowanego motywu"
+    custom_theme_name: "Nazwa motywu"
+    custom_theme_save_name: "Zapisz nazwę"
+    custom_theme_delete: "Usuń"
+    custom_theme_accent: "Kolor akcentu"
+    custom_theme_accent_auto: "Auto"
+    custom_theme_blur: "Rozmycie tła"
+    custom_theme_opacity: "Nieprzezroczystość paneli"
+    custom_theme_dim: "Przyciemnienie tła"
+    custom_theme_reset: "Przywróć domyślne"
+    custom_theme_wrong_type: "Wybierz obraz PNG, JPG, WebP, GIF lub BMP."
+    custom_theme_too_large: "Obraz jest za duży (maks. 20 MiB)."
+    custom_theme_unreadable: "Nie można odczytać tego obrazu."
+    custom_theme_too_many: "Możesz zapisać maksymalnie 20 własnych motywów."
     theme: Motyw
     theme_detail: Motyw używany w Teams
     theme_follow_os: Zgodnie z motywem systemu

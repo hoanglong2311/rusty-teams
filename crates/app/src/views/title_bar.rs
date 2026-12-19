@@ -328,7 +328,7 @@ impl RenderOnce for TitleBarRow {
             .on_close_window(move |event, window, cx| on_close(event, window, cx))
             .h(px(TITLE_BAR_HEIGHT))
             .border_b_0()
-            .bg(theme::background())
+            .bg(theme::chrome_background())
             .child(row);
         let on_search = self.on_search;
         div()

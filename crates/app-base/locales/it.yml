@@ -120,6 +120,7 @@ settings:
     regional_format: FORMATO INTERNAZIONALE
     theme: TEMA
     app_icon: ICONA APP
+    custom_theme: "TEMA PERSONALIZZATO"
     appearance_and_sound: ASPETTO E SUONI
     sound: SUONI
     spellcheck: CONTROLLO ORTOGRAFICO
@@ -307,6 +308,23 @@ settings:
     app_icon_wrong_type: "Scegli un'immagine PNG, JPG, WebP, GIF, BMP o ICO."
     app_icon_too_large: "L'immagine è troppo grande (max 10 MiB)."
     app_icon_unreadable: "Impossibile leggere questa immagine."
+    custom_theme: "Tema personalizzato da immagine"
+    custom_theme_detail: "Carica un'immagine come sfondo sfocato e genera automaticamente i colori del tema"
+    custom_theme_upload: "Carica immagine"
+    custom_theme_disable: "Usa tema predefinito"
+    custom_theme_name: "Nome del tema"
+    custom_theme_save_name: "Salva nome"
+    custom_theme_delete: "Elimina"
+    custom_theme_accent: "Colore in evidenza"
+    custom_theme_accent_auto: "Auto"
+    custom_theme_blur: "Sfocatura sfondo"
+    custom_theme_opacity: "Opacità pannelli"
+    custom_theme_dim: "Oscuramento sfondo"
+    custom_theme_reset: "Ripristina predefiniti"
+    custom_theme_wrong_type: "Scegli un'immagine PNG, JPG, WebP, GIF o BMP."
+    custom_theme_too_large: "L'immagine è troppo grande (max 20 MiB)."
+    custom_theme_unreadable: "Impossibile leggere questa immagine."
+    custom_theme_too_many: "Puoi salvare fino a 20 temi personalizzati."
     theme: Tema
     theme_detail: Il tema da usare per Teams
     theme_follow_os: Segui il tema del sistema operativo

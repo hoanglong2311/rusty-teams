@@ -9,8 +9,9 @@ mod schemes;
 pub use schemes::{
     ColorScheme, FROST_NAVY, HIGH_CONTRAST, Palette, RUSTY_TEAMS, SCHEMES, Shade,
     active_palette as palette, active_scheme as scheme, active_shade as shade, default_scheme,
-    palettes, scheme_by_id, set_active_scheme, set_active_shade, set_thread_scheme,
-    set_thread_shade,
+    has_custom_palette, palettes, scheme_by_id, set_active_scheme, set_active_shade,
+    set_custom_palettes, set_surface_opacity, set_thread_scheme, set_thread_shade,
+    surface_opacity,
 };
 
 const FONT_FAMILY: &str = "Google Sans Flex";
@@ -203,16 +204,38 @@ pub fn toast_mention_fill() -> Hsla {
     color(palette().toast_mention)
 }
 
+fn glass(hex: u32, boost: f32) -> Hsla {
+    let alpha = surface_opacity();
+    if alpha < 0.999 {
+        color(hex).opacity((alpha + boost).min(1.0))
+    } else {
+        color(hex)
+    }
+}
+
+pub fn chrome_background() -> Hsla {
+    let alpha = surface_opacity();
+    if alpha < 0.999 {
+        color(palette().background).opacity((alpha * 0.65).min(0.85))
+    } else {
+        color(palette().background)
+    }
+}
+
 pub fn surface() -> Hsla {
+    glass(palette().surface, 0.0)
+}
+
+pub fn surface_opaque() -> Hsla {
     color(palette().surface)
 }
 
 pub fn surface_raised() -> Hsla {
-    color(palette().surface_raised)
+    glass(palette().surface_raised, 0.08)
 }
 
 pub fn row_hover() -> Hsla {
-    color(palette().row_hover)
+    glass(palette().row_hover, 0.10)
 }
 
 pub fn popup() -> Hsla {
@@ -224,7 +247,7 @@ pub fn popup_hover() -> Hsla {
 }
 
 pub fn reply_surface() -> Hsla {
-    color(palette().reply_surface)
+    glass(palette().reply_surface, 0.06)
 }
 
 pub fn border() -> Hsla {
