@@ -1884,6 +1884,23 @@ impl Render for AppShell {
             .window_corners(window, cx)
             .text_color(theme::text())
             .text_size(px(14.))
+            .when_some(crate::active_appearance::wallpaper(cx), |root, (image, dim)| {
+                let dim_color = if theme::shade().is_dark() {
+                    rgb(0x000000).opacity(dim)
+                } else {
+                    rgb(0xffffff).opacity(dim)
+                };
+                root.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .overflow_hidden()
+                        .child(img(image).size_full().object_fit(ObjectFit::Cover))
+                        .child(div().absolute().top_0().left_0().size_full().bg(dim_color)),
+                )
+            })
             .child(crate::frame_log::probe("first"))
             .child(user_activity::input_probe(self.user_input.clone()))
             .child(app_ui_kit::long_press::long_press_right_click())

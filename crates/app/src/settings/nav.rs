@@ -90,6 +90,8 @@ fn search_terms(section: SettingsSection) -> Vec<String> {
             tr("settings.appearance.first_day.title"),
             tr("settings.appearance.theme"),
             tr("settings.appearance.color_scheme"),
+            tr("settings.appearance.custom_theme"),
+            tr("settings.appearance.custom_theme_blur"),
             tr("settings.appearance.app_icon"),
         ],
         SettingsSection::Chats => vec![

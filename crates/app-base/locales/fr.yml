@@ -120,6 +120,7 @@ settings:
     regional_format: FORMAT RÉGIONAL
     theme: THÈME
     app_icon: "ICÔNE DE L'APPLICATION"
+    custom_theme: "THÈME PERSONNALISÉ"
     appearance_and_sound: APPARENCE ET SON
     sound: SON
     spellcheck: "CORRECTION ORTHOGRAPHIQUE"
@@ -307,6 +308,23 @@ settings:
     app_icon_wrong_type: "Choisissez une image PNG, JPG, WebP, GIF, BMP ou ICO."
     app_icon_too_large: "L'image est trop volumineuse (10 Mio max.)."
     app_icon_unreadable: "Impossible de lire cette image."
+    custom_theme: "Thème personnalisé depuis une image"
+    custom_theme_detail: "Importez une image comme arrière-plan flouté et générez automatiquement les couleurs du thème"
+    custom_theme_upload: "Importer une image"
+    custom_theme_disable: "Utiliser un thème intégré"
+    custom_theme_name: "Nom du thème"
+    custom_theme_save_name: "Enregistrer le nom"
+    custom_theme_delete: "Supprimer"
+    custom_theme_accent: "Couleur d’accent"
+    custom_theme_accent_auto: "Auto"
+    custom_theme_blur: "Flou d’arrière-plan"
+    custom_theme_opacity: "Opacité des panneaux"
+    custom_theme_dim: "Assombrissement du fond"
+    custom_theme_reset: "Réinitialiser"
+    custom_theme_wrong_type: "Choisissez une image PNG, JPG, WebP, GIF ou BMP."
+    custom_theme_too_large: "L’image est trop volumineuse (20 Mio max.)."
+    custom_theme_unreadable: "Impossible de lire cette image."
+    custom_theme_too_many: "Vous pouvez enregistrer jusqu’à 20 thèmes personnalisés."
     theme: Thème
     theme_detail: Le thème de Teams
     theme_follow_os: "Suivre le thème du système d'exploitation"

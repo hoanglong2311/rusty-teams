@@ -120,6 +120,7 @@ settings:
     regional_format: BÖLGESEL BİÇİM
     theme: TEMA
     app_icon: UYGULAMA SİMGESİ
+    custom_theme: "ÖZEL TEMA"
     appearance_and_sound: GÖRÜNÜM VE SES
     sound: SES
     spellcheck: "YAZIM DENETİMİ"
@@ -307,6 +308,23 @@ settings:
     app_icon_wrong_type: "PNG, JPG, WebP, GIF, BMP veya ICO görseli seçin."
     app_icon_too_large: "Görsel çok büyük (en fazla 10 MiB)."
     app_icon_unreadable: "Bu görsel okunamadı."
+    custom_theme: "Görselden özel tema"
+    custom_theme_detail: "Bulanık arka plan olarak kullanmak ve tema renklerini otomatik oluşturmak için bir görsel yükleyin"
+    custom_theme_upload: "Görsel yükle"
+    custom_theme_disable: "Yerleşik temayı kullan"
+    custom_theme_name: "Tema adı"
+    custom_theme_save_name: "Adı kaydet"
+    custom_theme_delete: "Sil"
+    custom_theme_accent: "Vurgu rengi"
+    custom_theme_accent_auto: "Otomatik"
+    custom_theme_blur: "Arka plan bulanıklığı"
+    custom_theme_opacity: "Panel opaklığı"
+    custom_theme_dim: "Arka plan karartma"
+    custom_theme_reset: "Varsayılanlara sıfırla"
+    custom_theme_wrong_type: "Bir PNG, JPG, WebP, GIF veya BMP görseli seçin."
+    custom_theme_too_large: "Görsel çok büyük (en fazla 20 MiB)."
+    custom_theme_unreadable: "Bu görsel okunamadı."
+    custom_theme_too_many: "En fazla 20 özel tema kaydedebilirsiniz."
     theme: Tema
     theme_detail: Teams için kullanılacak tema
     theme_follow_os: İşletim sistemi temasını izle

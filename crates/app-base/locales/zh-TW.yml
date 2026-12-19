@@ -120,6 +120,7 @@ settings:
     regional_format: 地區格式
     theme: 佈景主題
     app_icon: 應用程式圖示
+    custom_theme: "自訂佈景主題"
     appearance_and_sound: 外觀與音效
     sound: 音效
     spellcheck: 拼字檢查
@@ -307,6 +308,23 @@ settings:
     app_icon_wrong_type: "請選擇 PNG、JPG、WebP、GIF、BMP 或 ICO 圖片。"
     app_icon_too_large: "圖片過大（上限 10 MiB）。"
     app_icon_unreadable: "無法讀取此圖片。"
+    custom_theme: "從圖片建立自訂佈景主題"
+    custom_theme_detail: "上傳圖片作為模糊背景並自動產生佈景主題色彩"
+    custom_theme_upload: "上傳圖片"
+    custom_theme_disable: "使用內建佈景主題"
+    custom_theme_name: "佈景主題名稱"
+    custom_theme_save_name: "儲存名稱"
+    custom_theme_delete: "刪除"
+    custom_theme_accent: "強調色"
+    custom_theme_accent_auto: "自動"
+    custom_theme_blur: "背景模糊"
+    custom_theme_opacity: "面板不透明度"
+    custom_theme_dim: "背景壓暗"
+    custom_theme_reset: "重設為預設值"
+    custom_theme_wrong_type: "請選擇 PNG、JPG、WebP、GIF 或 BMP 圖片。"
+    custom_theme_too_large: "圖片過大（上限 20 MiB）。"
+    custom_theme_unreadable: "無法讀取此圖片。"
+    custom_theme_too_many: "最多可儲存 20 個自訂佈景主題。"
     theme: 佈景主題
     theme_detail: Teams 使用的外觀主題
     theme_follow_os: 跟隨作業系統主題

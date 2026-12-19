@@ -1,7 +1,9 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use app_base::custom_icon::{self, CustomAppIcon};
+use app_base::custom_theme::{self, CustomThemeLibrary, CustomThemePreset};
 use gpui_kit::*;
 use store::Store;
 
@@ -9,13 +11,18 @@ use crate::appearance::{self, AppearanceSettings, ChatLayout, SystemTheme, Theme
 use crate::theme::{self, ColorScheme};
 use crate::zoom;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ActiveAppearance {
     settings: AppearanceSettings,
     system: SystemTheme,
     custom_icon: Option<CustomAppIcon>,
     custom_icon_image: Option<Arc<Image>>,
     icon_revision: u64,
+    custom_themes: CustomThemeLibrary,
+    active_wallpaper: Option<Arc<Image>>,
+    wallpaper_dim: f32,
+    preset_thumbnails: HashMap<String, Arc<Image>>,
+    blur_generation: u64,
 }
 
 impl Global for ActiveAppearance {}
@@ -37,8 +44,38 @@ pub fn install(store: &Store, cx: &mut App) {
     let custom_icon_image = custom_icon
         .as_ref()
         .map(|icon| Arc::new(Image::from_bytes(ImageFormat::Png, icon.ui_png().to_vec())));
+    let custom_themes = custom_theme::load_library(store);
+    let mut preset_thumbnails = HashMap::new();
+    let mut active_wallpaper = None;
+    let mut wallpaper_dim = 0.0;
+
+    for preset in &custom_themes.presets {
+        if let Some(src) = custom_theme::load_wallpaper_source(&preset.image_file) {
+            if let Ok(thumb) = custom_theme::render_thumbnail_jpeg(&src, preset.blur_radius) {
+                preset_thumbnails.insert(
+                    preset.id.clone(),
+                    Arc::new(Image::from_bytes(ImageFormat::Jpeg, thumb)),
+                );
+            }
+            if custom_themes.active_id.as_deref() == Some(preset.id.as_str()) {
+                if let Ok(wallpaper) = custom_theme::render_blurred_jpeg(&src, preset.blur_radius) {
+                    active_wallpaper = Some(Arc::new(Image::from_bytes(ImageFormat::Jpeg, wallpaper)));
+                }
+                wallpaper_dim = preset.dim_opacity;
+            }
+        }
+    }
+
     theme::set_active_scheme(settings.color_scheme.id);
     theme::set_active_shade(settings.theme.shade(system));
+    if let Some(active_preset) = custom_themes.active() {
+        theme::set_custom_palettes(Some(active_preset.palettes()));
+        theme::set_surface_opacity(active_preset.surface_opacity);
+        wallpaper_dim = active_preset.dim_opacity;
+    } else {
+        theme::set_custom_palettes(None);
+        theme::set_surface_opacity(1.0);
+    }
     zoom::set_factor(settings.zoom);
     cx.set_global(ActiveAppearance {
         settings,
@@ -46,6 +83,11 @@ pub fn install(store: &Store, cx: &mut App) {
         custom_icon,
         custom_icon_image,
         icon_revision: 0,
+        custom_themes,
+        active_wallpaper,
+        wallpaper_dim,
+        preset_thumbnails,
+        blur_generation: 0,
     });
 }
 
@@ -86,39 +128,70 @@ pub fn app_icon_image(cx: &App) -> Arc<Image> {
     crate::views::title_bar::app_icon_image(current(cx).app_icon)
 }
 
+pub fn custom_themes(cx: &App) -> CustomThemeLibrary {
+    cx.try_global::<ActiveAppearance>()
+        .map(|active| active.custom_themes.clone())
+        .unwrap_or_default()
+}
+
+pub fn active_custom_theme(cx: &App) -> Option<CustomThemePreset> {
+    cx.try_global::<ActiveAppearance>()
+        .and_then(|active| active.custom_themes.active().cloned())
+}
+
+pub fn wallpaper(cx: &App) -> Option<(Arc<Image>, f32)> {
+    let active = cx.try_global::<ActiveAppearance>()?;
+    if active.custom_themes.active_id.is_none() || theme::shade() == theme::Shade::HighContrast {
+        return None;
+    }
+    Some((active.active_wallpaper.clone()?, active.wallpaper_dim))
+}
+
+pub fn preset_thumbnail(id: &str, cx: &App) -> Option<Arc<Image>> {
+    cx.try_global::<ActiveAppearance>()
+        .and_then(|active| active.preset_thumbnails.get(id).cloned())
+}
+
 fn system(cx: &App) -> SystemTheme {
     cx.try_global::<ActiveAppearance>()
         .map(|active| active.system)
         .unwrap_or_default()
 }
 
+fn update_active(cx: &mut App, f: impl FnOnce(&mut ActiveAppearance)) {
+    let mut state = cx
+        .try_global::<ActiveAppearance>()
+        .cloned()
+        .unwrap_or_default();
+    f(&mut state);
+    cx.set_global(state);
+}
+
 fn store_settings(settings: AppearanceSettings, store: &Store, cx: &mut App) {
     appearance::save(store, &settings);
-    let (system, custom_icon, custom_icon_image, icon_revision) =
-        if let Some(active) = cx.try_global::<ActiveAppearance>() {
-            (
-                active.system,
-                active.custom_icon.clone(),
-                active.custom_icon_image.clone(),
-                active.icon_revision,
-            )
-        } else {
-            (SystemTheme::default(), None, None, 0)
-        };
-    cx.set_global(ActiveAppearance {
-        settings,
-        system,
-        custom_icon,
-        custom_icon_image,
-        icon_revision,
+    update_active(cx, |active| {
+        active.settings = settings;
     });
+}
+
+fn deactivate_custom_theme_state(active: &mut ActiveAppearance, store: &Store) {
+    if active.custom_themes.active_id.is_some() {
+        active.custom_themes.active_id = None;
+        custom_theme::save_library(store, &active.custom_themes);
+    }
+    active.active_wallpaper = None;
+    active.wallpaper_dim = 0.0;
+    active.blur_generation = active.blur_generation.wrapping_add(1);
+    theme::set_custom_palettes(None);
+    theme::set_surface_opacity(1.0);
 }
 
 fn restyle(cx: &mut App) {
     let active = cx.global::<ActiveAppearance>();
     let shade = active.settings.theme.shade(active.system);
     let scheme = active.settings.color_scheme.id;
-    if theme::scheme().id != scheme || theme::shade() != shade {
+    let changed = theme::scheme().id != scheme || theme::shade() != shade;
+    if changed {
         theme::set_active_scheme(scheme);
         theme::set_active_shade(shade);
         theme::apply(cx);
@@ -131,8 +204,284 @@ pub fn set_color_scheme(scheme: &'static ColorScheme, store: &Store, cx: &mut Ap
         color_scheme: scheme,
         ..current(cx)
     };
-    store_settings(settings, store, cx);
-    restyle(cx);
+    appearance::save(store, &settings);
+    update_active(cx, |active| {
+        active.settings = settings;
+        deactivate_custom_theme_state(active, store);
+    });
+    theme::set_active_scheme(scheme.id);
+    theme::set_active_shade(settings.theme.shade(system(cx)));
+    theme::apply(cx);
+    cx.refresh_windows();
+}
+
+pub fn clear_active_custom_theme(store: &Store, cx: &mut App) {
+    let settings = current(cx);
+    update_active(cx, |active| {
+        deactivate_custom_theme_state(active, store);
+    });
+    theme::set_active_scheme(settings.color_scheme.id);
+    theme::set_active_shade(settings.theme.shade(system(cx)));
+    theme::apply(cx);
+    cx.refresh_windows();
+}
+
+pub fn add_and_activate_custom_theme(
+    preset: CustomThemePreset,
+    wallpaper_jpeg: Vec<u8>,
+    thumb_jpeg: Vec<u8>,
+    store: &Store,
+    cx: &mut App,
+) -> Result<(), custom_theme::CustomThemeError> {
+    let current_len = cx
+        .try_global::<ActiveAppearance>()
+        .map_or(0, |active| active.custom_themes.presets.len());
+    if current_len >= custom_theme::MAX_PRESETS {
+        custom_theme::delete_preset_file(&preset.image_file);
+        return Err(custom_theme::CustomThemeError::TooManyPresets);
+    }
+
+    let wallpaper_img = Arc::new(Image::from_bytes(ImageFormat::Jpeg, wallpaper_jpeg));
+    let thumb_img = Arc::new(Image::from_bytes(ImageFormat::Jpeg, thumb_jpeg));
+    let palettes = preset.palettes();
+    let opacity = preset.surface_opacity;
+    let dim = preset.dim_opacity;
+    let preset_id = preset.id.clone();
+
+    update_active(cx, |active| {
+        active.preset_thumbnails.insert(preset_id.clone(), thumb_img);
+        active.custom_themes.active_id = Some(preset_id);
+        active.custom_themes.presets.push(preset);
+        active.active_wallpaper = Some(wallpaper_img);
+        active.wallpaper_dim = dim;
+        active.blur_generation = active.blur_generation.wrapping_add(1);
+        custom_theme::save_library(store, &active.custom_themes);
+    });
+    theme::set_custom_palettes(Some(palettes));
+    theme::set_surface_opacity(opacity);
+    theme::apply(cx);
+    cx.refresh_windows();
+    Ok(())
+}
+
+pub fn activate_custom_theme(id: &str, store: &Store, cx: &mut App) {
+    let Some(preset) = cx
+        .try_global::<ActiveAppearance>()
+        .and_then(|active| active.custom_themes.find(id).cloned())
+    else {
+        return;
+    };
+    let generation = {
+        let mut next_gen = 1u64;
+        update_active(cx, |active| {
+            active.custom_themes.active_id = Some(preset.id.clone());
+            active.wallpaper_dim = preset.dim_opacity;
+            active.blur_generation = active.blur_generation.wrapping_add(1);
+            next_gen = active.blur_generation;
+            custom_theme::save_library(store, &active.custom_themes);
+        });
+        next_gen
+    };
+    theme::set_custom_palettes(Some(preset.palettes()));
+    theme::set_surface_opacity(preset.surface_opacity);
+    theme::apply(cx);
+    cx.refresh_windows();
+
+    let preset_id = preset.id.clone();
+    let image_file = preset.image_file.clone();
+    let blur = preset.blur_radius;
+    cx.spawn(async move |cx| {
+        let rendered = cx
+            .background_executor()
+            .spawn(async move {
+                let src = custom_theme::load_wallpaper_source(&image_file)?;
+                let wallpaper = custom_theme::render_blurred_jpeg(&src, blur).ok()?;
+                let thumb = custom_theme::render_thumbnail_jpeg(&src, blur).ok()?;
+                Some((wallpaper, thumb))
+            })
+            .await;
+        let Some((wallpaper, thumb)) = rendered else {
+            return;
+        };
+        let _ = cx.update(|cx| {
+            let matches = cx.try_global::<ActiveAppearance>().is_some_and(|active| {
+                active.blur_generation == generation
+                    && active.custom_themes.active_id.as_deref() == Some(preset_id.as_str())
+            });
+            if !matches {
+                return;
+            }
+            update_active(cx, |active| {
+                active.active_wallpaper =
+                    Some(Arc::new(Image::from_bytes(ImageFormat::Jpeg, wallpaper)));
+                active
+                    .preset_thumbnails
+                    .insert(preset_id, Arc::new(Image::from_bytes(ImageFormat::Jpeg, thumb)));
+            });
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+pub fn preview_custom_theme_opacity(surface_opacity: f32, dim_opacity: f32, cx: &mut App) {
+    let opacity = surface_opacity.clamp(
+        custom_theme::SURFACE_OPACITY_MIN,
+        custom_theme::SURFACE_OPACITY_MAX,
+    );
+    let dim = dim_opacity.clamp(custom_theme::DIM_OPACITY_MIN, custom_theme::DIM_OPACITY_MAX);
+    update_active(cx, |active| {
+        active.wallpaper_dim = dim;
+        if let Some(preset) = active.custom_themes.active_mut() {
+            preset.surface_opacity = opacity;
+            preset.dim_opacity = dim;
+        }
+    });
+    theme::set_surface_opacity(opacity);
+    cx.refresh_windows();
+}
+
+pub fn commit_custom_theme_tuning(store: &Store, cx: &App) {
+    if let Some(active) = cx.try_global::<ActiveAppearance>() {
+        custom_theme::save_library(store, &active.custom_themes);
+    }
+}
+
+pub fn set_custom_theme_accent(accent_hex: u32, store: &Store, cx: &mut App) {
+    let mut updated_palettes = None;
+    update_active(cx, |active| {
+        if let Some(preset) = active.custom_themes.active_mut() {
+            preset.accent_hex = accent_hex & 0xffffff;
+            updated_palettes = Some(preset.palettes());
+            custom_theme::save_library(store, &active.custom_themes);
+        }
+    });
+    if let Some(palettes) = updated_palettes {
+        theme::set_custom_palettes(Some(palettes));
+        theme::apply(cx);
+        cx.refresh_windows();
+    }
+}
+
+pub fn set_custom_theme_blur(blur_radius: f32, store: &Store, cx: &mut App) {
+    let blur = blur_radius.clamp(custom_theme::BLUR_MIN, custom_theme::BLUR_MAX);
+    let mut target = None;
+    update_active(cx, |active| {
+        active.blur_generation = active.blur_generation.wrapping_add(1);
+        let generation = active.blur_generation;
+        if let Some(preset) = active.custom_themes.active_mut() {
+            preset.blur_radius = blur;
+            target = Some((generation, preset.id.clone(), preset.image_file.clone()));
+            custom_theme::save_library(store, &active.custom_themes);
+        }
+    });
+    let Some((generation, preset_id, image_file)) = target else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let rendered = cx
+            .background_executor()
+            .spawn(async move {
+                let src = custom_theme::load_wallpaper_source(&image_file)?;
+                let wallpaper = custom_theme::render_blurred_jpeg(&src, blur).ok()?;
+                let thumb = custom_theme::render_thumbnail_jpeg(&src, blur).ok()?;
+                Some((wallpaper, thumb))
+            })
+            .await;
+        let Some((wallpaper, thumb)) = rendered else {
+            return;
+        };
+        let _ = cx.update(|cx| {
+            let matches = cx.try_global::<ActiveAppearance>().is_some_and(|active| {
+                active.blur_generation == generation
+                    && active.custom_themes.active_id.as_deref() == Some(preset_id.as_str())
+            });
+            if !matches {
+                return;
+            }
+            update_active(cx, |active| {
+                active.active_wallpaper =
+                    Some(Arc::new(Image::from_bytes(ImageFormat::Jpeg, wallpaper)));
+                active
+                    .preset_thumbnails
+                    .insert(preset_id, Arc::new(Image::from_bytes(ImageFormat::Jpeg, thumb)));
+            });
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+pub fn reset_custom_theme_tuning(store: &Store, cx: &mut App) {
+    let mut auto_accent = None;
+    update_active(cx, |active| {
+        if let Some(preset) = active.custom_themes.active_mut() {
+            let accent = preset.auto_accent();
+            preset.accent_hex = accent;
+            preset.surface_opacity = custom_theme::DEFAULT_SURFACE_OPACITY;
+            preset.dim_opacity = custom_theme::DEFAULT_DIM_OPACITY;
+            active.wallpaper_dim = custom_theme::DEFAULT_DIM_OPACITY;
+            auto_accent = Some((accent, preset.palettes()));
+        }
+    });
+    if let Some((_, palettes)) = auto_accent {
+        theme::set_custom_palettes(Some(palettes));
+        theme::set_surface_opacity(custom_theme::DEFAULT_SURFACE_OPACITY);
+        theme::apply(cx);
+        cx.refresh_windows();
+    }
+    set_custom_theme_blur(custom_theme::DEFAULT_BLUR, store, cx);
+}
+
+pub fn rename_custom_theme(id: &str, new_name: &str, store: &Store, cx: &mut App) {
+    let cleaned = custom_theme::sanitize_preset_name(new_name);
+    let mut changed = false;
+    update_active(cx, |active| {
+        if let Some(preset) = active.custom_themes.find_mut(id)
+            && preset.name != cleaned
+        {
+            preset.name = cleaned;
+            custom_theme::save_library(store, &active.custom_themes);
+            changed = true;
+        }
+    });
+    if changed {
+        cx.refresh_windows();
+    }
+}
+
+pub fn delete_custom_theme(id: &str, store: &Store, cx: &mut App) {
+    let mut removed_file = None;
+    let mut was_active = false;
+    update_active(cx, |active| {
+        if let Some(pos) = active.custom_themes.presets.iter().position(|p| p.id == id) {
+            let removed = active.custom_themes.presets.remove(pos);
+            removed_file = Some(removed.image_file);
+            active.preset_thumbnails.remove(id);
+            if active.custom_themes.active_id.as_deref() == Some(id) {
+                was_active = true;
+                active.custom_themes.active_id = None;
+                active.active_wallpaper = None;
+                active.wallpaper_dim = 0.0;
+                active.blur_generation = active.blur_generation.wrapping_add(1);
+            }
+            custom_theme::save_library(store, &active.custom_themes);
+        }
+    });
+    if let Some(ref file) = removed_file {
+        custom_theme::delete_preset_file(file);
+    }
+    if was_active {
+        let settings = current(cx);
+        theme::set_custom_palettes(None);
+        theme::set_surface_opacity(1.0);
+        theme::set_active_scheme(settings.color_scheme.id);
+        theme::set_active_shade(settings.theme.shade(system(cx)));
+        theme::apply(cx);
+        cx.refresh_windows();
+    } else if removed_file.is_some() {
+        cx.refresh_windows();
+    }
 }
 
 pub fn set_theme(choice: ThemeChoice, store: &Store, cx: &mut App) {
@@ -144,6 +493,7 @@ pub fn set_theme(choice: ThemeChoice, store: &Store, cx: &mut App) {
     restyle(cx);
 }
 
+#[allow(dead_code)]
 pub fn set_chat_layout(chat_layout: ChatLayout, store: &Store, cx: &mut App) {
     let settings = AppearanceSettings {
         chat_layout,
@@ -155,7 +505,9 @@ pub fn set_chat_layout(chat_layout: ChatLayout, store: &Store, cx: &mut App) {
 
 pub fn is_frost_navy_xmas(cx: &App) -> bool {
     let active = current(cx);
-    active.color_scheme.id == theme::FROST_NAVY.id && active.chat_layout == ChatLayout::Slack
+    active_custom_theme(cx).is_none()
+        && active.color_scheme.id == theme::FROST_NAVY.id
+        && active.chat_layout == ChatLayout::Slack
 }
 
 pub fn toggle_frost_navy_xmas(store: &Store, cx: &mut App) {
@@ -174,24 +526,24 @@ pub fn toggle_frost_navy_xmas(store: &Store, cx: &mut App) {
             ..current(cx)
         }
     };
-    store_settings(settings, store, cx);
-    restyle(cx);
+    appearance::save(store, &settings);
+    update_active(cx, |active| {
+        active.settings = settings;
+        deactivate_custom_theme_state(active, store);
+    });
+    theme::set_active_scheme(settings.color_scheme.id);
+    theme::set_active_shade(settings.theme.shade(system(cx)));
+    theme::apply(cx);
+    cx.refresh_windows();
 }
 
 pub fn set_custom_icon(icon: CustomAppIcon, store: &Store, cx: &mut App) {
     custom_icon::save(store, &icon);
     let image = Arc::new(Image::from_bytes(ImageFormat::Png, icon.ui_png().to_vec()));
-    let (settings, system, revision) = if let Some(active) = cx.try_global::<ActiveAppearance>() {
-        (active.settings, active.system, active.icon_revision + 1)
-    } else {
-        (AppearanceSettings::default(), SystemTheme::default(), 1)
-    };
-    cx.set_global(ActiveAppearance {
-        settings,
-        system,
-        custom_icon: Some(icon),
-        custom_icon_image: Some(image),
-        icon_revision: revision,
+    update_active(cx, |active| {
+        active.custom_icon = Some(icon);
+        active.custom_icon_image = Some(image);
+        active.icon_revision += 1;
     });
     apply_desktop_icon(cx, true);
     cx.refresh_windows();
@@ -199,17 +551,10 @@ pub fn set_custom_icon(icon: CustomAppIcon, store: &Store, cx: &mut App) {
 
 pub fn clear_custom_icon(store: &Store, cx: &mut App) {
     custom_icon::clear(store);
-    let (settings, system, revision) = if let Some(active) = cx.try_global::<ActiveAppearance>() {
-        (active.settings, active.system, active.icon_revision + 1)
-    } else {
-        (AppearanceSettings::default(), SystemTheme::default(), 1)
-    };
-    cx.set_global(ActiveAppearance {
-        settings,
-        system,
-        custom_icon: None,
-        custom_icon_image: None,
-        icon_revision: revision,
+    update_active(cx, |active| {
+        active.custom_icon = None;
+        active.custom_icon_image = None;
+        active.icon_revision += 1;
     });
     apply_desktop_icon(cx, true);
     cx.refresh_windows();
@@ -220,17 +565,8 @@ pub fn system_appearance_changed(appearance: WindowAppearance, cx: &mut App) {
     if cx.try_global::<ActiveAppearance>().is_none() || self::system(cx) == system {
         return;
     }
-    let active = cx.global::<ActiveAppearance>();
-    let settings = active.settings;
-    let custom_icon = active.custom_icon.clone();
-    let custom_icon_image = active.custom_icon_image.clone();
-    let icon_revision = active.icon_revision;
-    cx.set_global(ActiveAppearance {
-        settings,
-        system,
-        custom_icon,
-        custom_icon_image,
-        icon_revision,
+    update_active(cx, |active| {
+        active.system = system;
     });
     restyle(cx);
 }
@@ -284,10 +620,6 @@ mod tests {
     use crate::appearance::{self, AppearanceSettings, ThemeChoice};
     use crate::theme::{self, Shade};
 
-    /// The active scheme and shade are process-wide (`theme::set_active_scheme` and
-    /// friends), and every test here writes and reads them end to end. The harness
-    /// runs tests in parallel threads, so without this lock a sibling `install()`
-    /// resets the scheme to the default between one test's write and its assertion.
     static THEME_STATE: Mutex<()> = Mutex::new(());
 
     fn theme_state() -> MutexGuard<'static, ()> {

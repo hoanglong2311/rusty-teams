@@ -1,5 +1,6 @@
 use std::cell::Cell;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicUsize, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Shade {
@@ -33,7 +34,7 @@ impl Shade {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
     pub shade: Shade,
     pub background: u32,
@@ -600,6 +601,8 @@ pub const SCHEMES: [&ColorScheme; 4] = [&RUSTY_TEAMS, &TEAMS, &AUBERGINE, &FROST
 
 static ACTIVE_SCHEME: AtomicUsize = AtomicUsize::new(0);
 static ACTIVE_SHADE: AtomicU8 = AtomicU8::new(0);
+static CUSTOM_PALETTES: RwLock<Option<(Palette, Palette)>> = RwLock::new(None);
+static SURFACE_OPACITY: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
 
 thread_local! {
     static THREAD_SCHEME: Cell<Option<usize>> = const { Cell::new(None) };
@@ -634,8 +637,48 @@ pub fn active_shade() -> Shade {
         .unwrap_or_else(|| Shade::from_index(ACTIVE_SHADE.load(Ordering::Relaxed)))
 }
 
-pub fn active_palette() -> &'static Palette {
-    active_scheme().palette(active_shade())
+pub fn active_palette() -> Palette {
+    if THREAD_SCHEME.with(Cell::get).is_some() {
+        return *active_scheme().palette(active_shade());
+    }
+    let shade = active_shade();
+    if shade == Shade::HighContrast {
+        return HIGH_CONTRAST;
+    }
+    if let Ok(guard) = CUSTOM_PALETTES.read()
+        && let Some((dark, light)) = guard.as_ref()
+    {
+        return if shade.is_dark() { *dark } else { *light };
+    }
+    *active_scheme().palette(shade)
+}
+
+pub fn set_custom_palettes(palettes: Option<(Palette, Palette)>) {
+    if let Ok(mut guard) = CUSTOM_PALETTES.write() {
+        *guard = palettes;
+    }
+}
+
+pub fn has_custom_palette() -> bool {
+    CUSTOM_PALETTES
+        .read()
+        .is_ok_and(|guard| guard.is_some())
+}
+
+pub fn set_surface_opacity(opacity: f32) {
+    let clamped = if opacity.is_finite() {
+        opacity.clamp(0.35, 1.0)
+    } else {
+        1.0
+    };
+    SURFACE_OPACITY.store(clamped.to_bits(), Ordering::Relaxed);
+}
+
+pub fn surface_opacity() -> f32 {
+    if THREAD_SCHEME.with(Cell::get).is_some() {
+        return 1.0;
+    }
+    f32::from_bits(SURFACE_OPACITY.load(Ordering::Relaxed)).clamp(0.35, 1.0)
 }
 
 pub fn set_active_scheme(id: &str) {
@@ -825,9 +868,9 @@ mod tests {
         set_thread_scheme(Some("teams"));
         assert_eq!(active_scheme().id, "teams");
         set_thread_shade(Some(Shade::Light));
-        assert_eq!(active_palette(), &TEAMS.light);
+        assert_eq!(active_palette(), TEAMS.light);
         set_thread_shade(Some(Shade::HighContrast));
-        assert_eq!(active_palette(), &HIGH_CONTRAST);
+        assert_eq!(active_palette(), HIGH_CONTRAST);
         set_thread_scheme(Some("unknown"));
         assert_eq!(active_scheme().id, "rusty-teams");
         set_thread_scheme(None);

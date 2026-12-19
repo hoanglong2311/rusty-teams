@@ -2,6 +2,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::custom_theme::CustomThemeStudio;
 use super::rows::{
     Choice, ROW_INSET, caption, control_row, radio, row, select_with_width, text_button, titled,
 };
@@ -29,7 +30,11 @@ fn language_label(pref: LocalePreference) -> String {
     }
 }
 
-pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
+pub fn render(
+    app: &Entity<AppState>,
+    custom_theme: Option<&Entity<CustomThemeStudio>>,
+    cx: &App,
+) -> Div {
     let current = active_appearance::current(cx);
     let locale_pref = active_locale::current_preference(cx);
     let mut preferences = vec![LocalePreference::Auto];
@@ -49,12 +54,13 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
             })
         })
         .collect();
+    let has_custom_theme = active_appearance::active_custom_theme(cx).is_some();
     let scheme_tiles = theme::SCHEMES.into_iter().map(|scheme| {
         let app = app.clone();
         tile(
             SharedString::from(format!("settings-color-scheme-{}", scheme.id)),
             scheme.name,
-            scheme.id == current.color_scheme.id,
+            !has_custom_theme && scheme.id == current.color_scheme.id,
             scheme_preview(scheme.palette(theme::shade())),
         )
         .on_click(move |_, _, cx| {
@@ -108,6 +114,7 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
             tr("settings.appearance.color_scheme_detail"),
             scheme_tiles,
         ))
+        .children(custom_theme.cloned())
         .child(caption(tr("settings.caption.app_icon")))
         .child(
             row()

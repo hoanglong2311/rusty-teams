@@ -10,6 +10,7 @@ pub mod capabilities;
 pub mod channel_files;
 pub mod crash_log;
 pub mod custom_icon;
+pub mod custom_theme;
 pub mod demo_cards;
 pub mod demo_chart_cards;
 pub mod demo_clip;

@@ -120,6 +120,7 @@ settings:
     regional_format: MIESTNE FORMÁTY
     theme: TÉMA
     app_icon: IKONA APLIKÁCIE
+    custom_theme: "VLASTNÝ MOTÍV"
     appearance_and_sound: VZHĽAD A ZVUK
     sound: ZVUK
     spellcheck: KONTROLA PRAVOPISU
@@ -307,6 +308,23 @@ settings:
     app_icon_wrong_type: "Vyberte obrázok PNG, JPG, WebP, GIF, BMP alebo ICO."
     app_icon_too_large: "Obrázok je príliš veľký (max. 10 MiB)."
     app_icon_unreadable: "Tento obrázok sa nepodarilo načítať."
+    custom_theme: "Vlastný motív z obrázka"
+    custom_theme_detail: "Nahrajte obrázok ako rozmazané pozadie a automaticky vygenerujte farby motívu"
+    custom_theme_upload: "Nahrať obrázok"
+    custom_theme_disable: "Použiť vstavaný motív"
+    custom_theme_name: "Názov motívu"
+    custom_theme_save_name: "Uložiť názov"
+    custom_theme_delete: "Odstrániť"
+    custom_theme_accent: "Farba zvýraznenia"
+    custom_theme_accent_auto: "Auto"
+    custom_theme_blur: "Rozmazanie pozadia"
+    custom_theme_opacity: "Priehľadnosť panelov"
+    custom_theme_dim: "Stmavenie pozadia"
+    custom_theme_reset: "Obnoviť predvolené"
+    custom_theme_wrong_type: "Vyberte obrázok PNG, JPG, WebP, GIF alebo BMP."
+    custom_theme_too_large: "Obrázok je príliš veľký (max. 20 MiB)."
+    custom_theme_unreadable: "Tento obrázok sa nepodarilo načítať."
+    custom_theme_too_many: "Môžete uložiť najviac 20 vlastných motívov."
     theme: Téma
     theme_detail: Téma používaná v aplikácii Teams
     theme_follow_os: Prispôsobiť téme operačného systému

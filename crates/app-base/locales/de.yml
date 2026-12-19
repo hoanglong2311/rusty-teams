@@ -120,6 +120,7 @@ settings:
     regional_format: REGIONALES FORMAT
     theme: DESIGN
     app_icon: APP-SYMBOL
+    custom_theme: "EIGENES DESIGN"
     appearance_and_sound: DARSTELLUNG UND TON
     sound: TON
     spellcheck: RECHTSCHREIBPRÜFUNG
@@ -307,6 +308,23 @@ settings:
     app_icon_wrong_type: "Wählen Sie ein PNG-, JPG-, WebP-, GIF-, BMP- oder ICO-Bild."
     app_icon_too_large: "Das Bild ist zu gross (max. 10 MiB)."
     app_icon_unreadable: "Dieses Bild konnte nicht gelesen werden."
+    custom_theme: "Eigenes Design aus Bild"
+    custom_theme_detail: "Lade ein Bild als unscharfen Hintergrund hoch und erstelle automatisch passende Designfarben"
+    custom_theme_upload: "Bild hochladen"
+    custom_theme_disable: "Standarddesign verwenden"
+    custom_theme_name: "Designname"
+    custom_theme_save_name: "Name speichern"
+    custom_theme_delete: "Löschen"
+    custom_theme_accent: "Akzentfarbe"
+    custom_theme_accent_auto: "Auto"
+    custom_theme_blur: "Hintergrund-Unschärfe"
+    custom_theme_opacity: "Panel-Deckkraft"
+    custom_theme_dim: "Hintergrund-Abdunkelung"
+    custom_theme_reset: "Zurücksetzen"
+    custom_theme_wrong_type: "Wähle ein PNG-, JPG-, WebP-, GIF- oder BMP-Bild."
+    custom_theme_too_large: "Das Bild ist zu gross (max. 20 MiB)."
+    custom_theme_unreadable: "Dieses Bild konnte nicht gelesen werden."
+    custom_theme_too_many: "Du kannst höchstens 20 eigene Designs speichern."
     theme: Design
     theme_detail: Das Design für Teams
     theme_follow_os: Systemdesign folgen
