@@ -10,6 +10,7 @@ mod agent_direct;
 pub mod agents;
 #[cfg(target_os = "macos")]
 mod app_menu;
+mod app_update;
 pub mod call;
 mod http_identity;
 mod i18n;

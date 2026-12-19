@@ -131,7 +131,11 @@ fn search_terms(section: SettingsSection) -> Vec<String> {
             "diagnostics".to_owned(),
             "support".to_owned(),
         ],
-        SettingsSection::About => vec![tr("settings.help.version"), tr("settings.about.build")],
+        SettingsSection::About => vec![
+            tr("settings.help.version"),
+            tr("settings.about.build"),
+            tr("install.updates_title"),
+        ],
     }
 }
 

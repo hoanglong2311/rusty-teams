@@ -18,8 +18,21 @@ use crate::updater::UpdatePaths;
 
 pub const FIRST_CHECK_DELAY: Duration = Duration::from_secs(60);
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
-const RELEASES_URL: &str =
-    "https://api.github.com/repos/danieldaeschle/rusty-teams/releases?per_page=10";
+const DEFAULT_RELEASES_REPO: &str = "hoanglong2311/rusty-teams";
+
+pub fn releases_repo() -> &'static str {
+    option_env!("TEAMS_RELEASE_REPO")
+        .filter(|repo| !repo.is_empty())
+        .unwrap_or(DEFAULT_RELEASES_REPO)
+}
+
+fn releases_url() -> String {
+    format!(
+        "https://api.github.com/repos/{}/releases?per_page=10",
+        releases_repo()
+    )
+}
+
 /// The release asset this platform installs, and the magic bytes it must start with.
 #[cfg(test)]
 fn asset_suffix_for(os: &str, arch: &str) -> &'static str {
@@ -27,6 +40,8 @@ fn asset_suffix_for(os: &str, arch: &str) -> &'static str {
         ("windows", "aarch64") => "-windows-arm64.exe",
         ("windows", _) => "-windows-amd64.exe",
         ("linux", _) => "-linux-amd64",
+        ("macos", "aarch64") => "-macos-arm64.zip",
+        ("macos", _) => "-macos-x86_64.zip",
         _ => "-unsupported",
     }
 }
@@ -41,11 +56,17 @@ const EXECUTABLE_MAGIC: &[u8] = b"MZ";
 const ASSET_SUFFIX: &str = "-linux-amd64";
 #[cfg(target_os = "linux")]
 const EXECUTABLE_MAGIC: &[u8] = b"\x7fELF";
-/// macOS and any other target still compile. The suffix matches no release asset,
-/// so the feed stays idle. macOS updates by replacing the `.app`, not a Mach-O in place.
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const ASSET_SUFFIX: &str = "-macos-arm64.zip";
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+const ASSET_SUFFIX: &str = "-macos-x86_64.zip";
+#[cfg(target_os = "macos")]
+const EXECUTABLE_MAGIC: &[u8] = b"PK\x03\x04";
+/// Other targets still compile. The suffix matches no release asset,
+/// so the feed stays idle.
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 const ASSET_SUFFIX: &str = "-unsupported";
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 const EXECUTABLE_MAGIC: &[u8] = b"\0unsupported";
 const PARTIAL_SUFFIX: &str = ".partial";
 const DOWNLOAD_CHUNK: usize = 64 * 1024;
@@ -135,11 +156,9 @@ pub fn is_newer(tag: &str, running_tag: &str) -> bool {
     )
 }
 
-const RELEASE_PAGE: &str = "https://github.com/danieldaeschle/rusty-teams/releases/tag/";
-
 /// The GitHub page for one tag. Installs that must not replace themselves open this.
 pub fn release_page_url(tag: &str) -> String {
-    format!("{RELEASE_PAGE}{tag}")
+    format!("https://github.com/{}/releases/tag/{tag}", releases_repo())
 }
 
 /// A newer tag, even when this platform has no installable asset.
@@ -336,7 +355,7 @@ pub fn find_release(
     let client = cx.http_client();
     cx.background_executor().spawn(async move {
         let releases: Vec<Release> =
-            serde_json::from_slice(&get(&client, RELEASES_URL, None).await?)
+            serde_json::from_slice(&get(&client, &releases_url(), None).await?)
                 .map_err(|error| error.to_string())?;
         Ok(
             newest_release(running_tag, &releases).map(|release| TaggedRelease {
@@ -354,7 +373,7 @@ pub fn find_update(
     let client = cx.http_client();
     cx.background_executor().spawn(async move {
         let releases: Vec<Release> =
-            serde_json::from_slice(&get(&client, RELEASES_URL, None).await?)
+            serde_json::from_slice(&get(&client, &releases_url(), None).await?)
                 .map_err(|error| error.to_string())?;
         Ok(
             newest_update(running_tag, &releases).map(|(release, asset)| AvailableUpdate {
@@ -363,6 +382,103 @@ pub fn find_update(
                 signature_url: signature_asset(release, asset),
             }),
         )
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateCheckResult {
+    UpToDate { latest_tag: Option<String> },
+    Available(AvailableUpdate),
+}
+
+pub fn check_update_from_releases(
+    running_tag: Option<&str>,
+    pkg_version: &str,
+    releases: &[Release],
+) -> UpdateCheckResult {
+    let parsed_running = running_tag.and_then(parse_version);
+    let include_prereleases = parsed_running
+        .as_ref()
+        .is_none_or(|running| !running.pre_release.is_empty());
+
+    let latest = releases
+        .iter()
+        .filter(|release| !release.draft && (include_prereleases || !release.prerelease))
+        .filter_map(|release| {
+            let version = parse_version(&release.tag_name)?;
+            let asset = release
+                .assets
+                .iter()
+                .find(|asset| asset.name.ends_with(ASSET_SUFFIX))?;
+            Some((version, release, asset))
+        })
+        .max_by(|left, right| left.0.cmp(&right.0));
+
+    let Some((latest_version, latest_release, latest_asset)) = latest else {
+        return UpdateCheckResult::UpToDate { latest_tag: None };
+    };
+
+    let is_available = match parsed_running {
+        Some(running) => latest_version > running,
+        None => {
+            let pkg_tag = format!("v{}", pkg_version.trim());
+            match parse_version(&pkg_tag) {
+                Some(pkg) => latest_version.core >= pkg.core,
+                None => true,
+            }
+        }
+    };
+
+    if is_available {
+        UpdateCheckResult::Available(AvailableUpdate {
+            tag: latest_release.tag_name.clone(),
+            asset: latest_asset.clone(),
+            signature_url: signature_asset(latest_release, latest_asset),
+        })
+    } else {
+        UpdateCheckResult::UpToDate {
+            latest_tag: Some(latest_release.tag_name.clone()),
+        }
+    }
+}
+
+pub fn check_app_update(
+    running_tag: Option<&'static str>,
+    pkg_version: &'static str,
+    cx: &App,
+) -> Task<Result<UpdateCheckResult, String>> {
+    let client = cx.http_client();
+    cx.background_executor().spawn(async move {
+        let releases: Vec<Release> =
+            serde_json::from_slice(&get(&client, &releases_url(), None).await?)
+                .map_err(|error| error.to_string())?;
+        Ok(check_update_from_releases(
+            running_tag,
+            pkg_version,
+            &releases,
+        ))
+    })
+}
+
+pub fn download_asset_bytes(
+    update: AvailableUpdate,
+    progress: std::sync::Arc<AtomicU64>,
+    cx: &App,
+) -> Task<Result<Vec<u8>, String>> {
+    let client = cx.http_client();
+    cx.background_executor().spawn(async move {
+        let bytes = get(&client, &update.asset.browser_download_url, Some(&progress)).await?;
+        verify_download(&update.asset, &bytes)?;
+        if release_signature::required() {
+            let url = update
+                .signature_url
+                .as_deref()
+                .ok_or_else(|| "release has no signature".to_owned())?;
+            let signature = String::from_utf8(get(&client, url, None).await?)
+                .map_err(|_| "release signature is not text".to_owned())?;
+            release_signature::verify(&bytes, &signature)?;
+        }
+        Ok(bytes)
     })
 }
 
@@ -449,6 +565,8 @@ mod tests {
             "windows"
         } else if cfg!(target_os = "linux") {
             "linux"
+        } else if cfg!(target_os = "macos") {
+            "macos"
         } else {
             "other"
         };
@@ -502,8 +620,51 @@ mod tests {
     fn the_release_page_is_the_tag_url() {
         assert_eq!(
             release_page_url("v0.5.0"),
-            "https://github.com/danieldaeschle/rusty-teams/releases/tag/v0.5.0"
+            format!("https://github.com/{}/releases/tag/v0.5.0", releases_repo())
         );
+    }
+
+    #[test]
+    fn macos_assets_use_architecture_zip_suffix() {
+        assert_eq!(asset_suffix_for("macos", "aarch64"), "-macos-arm64.zip");
+        assert_eq!(asset_suffix_for("macos", "x86_64"), "-macos-x86_64.zip");
+    }
+
+    #[test]
+    fn check_update_from_releases_handles_rc_and_untagged_builds() {
+        let releases = [
+            release("v0.10.1-rc", false),
+            release("v0.10.0", false),
+        ];
+        assert_eq!(
+            check_update_from_releases(Some("v0.10.1-rc"), "0.10.1", &releases),
+            UpdateCheckResult::UpToDate {
+                latest_tag: Some("v0.10.1-rc".to_owned()),
+            }
+        );
+
+        let newer_rc = [
+            release("v0.10.1-rc.2", true),
+            release("v0.10.1-rc", false),
+        ];
+        assert!(matches!(
+            check_update_from_releases(Some("v0.10.1-rc"), "0.10.1", &newer_rc),
+            UpdateCheckResult::Available(update) if update.tag == "v0.10.1-rc.2"
+        ));
+
+        let next_minor = [
+            release("v0.10.2-rc", false),
+            release("v0.10.1-rc", false),
+        ];
+        assert!(matches!(
+            check_update_from_releases(Some("v0.10.1-rc"), "0.10.1", &next_minor),
+            UpdateCheckResult::Available(update) if update.tag == "v0.10.2-rc"
+        ));
+
+        assert!(matches!(
+            check_update_from_releases(None, "0.10.1", &releases),
+            UpdateCheckResult::Available(update) if update.tag == "v0.10.1-rc"
+        ));
     }
 
     #[test]
