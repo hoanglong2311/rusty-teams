@@ -252,7 +252,7 @@ impl SettingsDialog {
                 .help
                 .clone()
                 .map_or_else(|| div().into_any_element(), |view| view.into_any_element()),
-            SettingsSection::About => about::render().into_any_element(),
+            SettingsSection::About => about::render(cx).into_any_element(),
         }
     }
 
