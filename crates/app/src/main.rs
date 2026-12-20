@@ -384,6 +384,7 @@ fn main() {
             .detach();
             theme::load_fonts(cx);
             active_appearance::install(&store, cx);
+            active_appearance::watch_theme_files(cx);
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             if !mode.demo {
                 active_appearance::show_app_icon_on_desktop(cx);
@@ -415,6 +416,9 @@ fn main() {
                     state.raise_notice(app_base::ui_locale::tr(key), None, cx)
                 });
             }
+            cx.set_global(views::shell::UserActive(user_activity::track(
+                user_input.clone(),
+            )));
             views::shell::install_globals(&state, user_input, cx);
             #[cfg(target_os = "macos")]
             mac_terminate::attach(&state, cx);
