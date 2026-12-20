@@ -338,3 +338,4 @@ fi
 
 echo ""
 echo "DONE: Published $TAG on $REPO from main."
+echo "Homebrew: .github/workflows/homebrew-tap.yml bumps hoanglong2311/homebrew-tap (needs HOMEBREW_TAP_TOKEN); check: gh run list --repo $REPO --workflow homebrew-tap.yml --limit 1"

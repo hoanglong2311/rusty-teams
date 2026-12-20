@@ -1,0 +1,172 @@
+# Bumps Casks/rusty-teams.rb in hoanglong2311/homebrew-tap to the newest stable fork release,
+# so `brew upgrade --cask rusty-teams` picks it up. Needs the HOMEBREW_TAP_TOKEN secret
+# (fine-grained PAT, Contents: read and write on hoanglong2311/homebrew-tap); without it the
+# job only warns. Never moves the tap back to an older version unless a tag is given by hand.
+name: Update Homebrew Tap
+
+on:
+  release:
+    types: [published, edited, released]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to sync (e.g. v0.11.2). Leave empty to use the latest published release."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-tap-sync
+  cancel-in-progress: false
+
+jobs:
+  update-tap:
+    name: Update Homebrew tap
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      EVENT_NAME: ${{ github.event_name }}
+      REF_NAME: ${{ github.ref_name }}
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      RELEASE_DRAFT: ${{ github.event.release.draft }}
+      RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+      INPUT_TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+      TAP_REPO: hoanglong2311/homebrew-tap
+      CASK_PATH: Casks/rusty-teams.rb
+    steps:
+      - name: Bump cask
+        run: |
+          set -euo pipefail
+          if [[ -z "$HOMEBREW_TAP_TOKEN" ]]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN secret is not set; skipping $TAP_REPO update."
+            exit 0
+          fi
+
+          case "$EVENT_NAME" in
+            workflow_dispatch)
+              TAG="${INPUT_TAG:-}"
+              if [[ -z "$TAG" ]]; then
+                TAG="$(gh api "repos/${REPO}/releases/latest" --jq '.tag_name')"
+              fi
+              ;;
+            release)
+              if [[ "$RELEASE_DRAFT" == "true" || "$RELEASE_PRERELEASE" == "true" ]]; then
+                echo "::notice::Release is a draft or prerelease; tap stays as it is."
+                exit 0
+              fi
+              TAG="$RELEASE_TAG"
+              ;;
+            *)
+              TAG="$REF_NAME"
+              ;;
+          esac
+
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::notice::Skipping non-stable tag '$TAG'"
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          ASSET_NAME="rusty-teams-${VERSION}-macos-arm64.zip"
+
+          attempts=1
+          [[ "$EVENT_NAME" == "push" ]] && attempts=3
+          release_json=""
+          asset_json=""
+          for attempt in $(seq 1 "$attempts"); do
+            release_json="$(gh api "repos/${REPO}/releases/tags/${TAG}" 2>/dev/null || true)"
+            if [[ -n "$release_json" ]]; then
+              asset_json="$(jq -c --arg name "$ASSET_NAME" '.assets[] | select(.name == $name)' <<<"$release_json")"
+              [[ -n "$asset_json" ]] && break
+            fi
+            (( attempt < attempts )) && sleep 5
+          done
+          if [[ -z "$release_json" ]]; then
+            echo "::notice::No GitHub Release for $TAG yet; tap stays as it is."
+            exit 0
+          fi
+          if [[ "$(jq -r '.draft' <<<"$release_json")" == "true" || "$(jq -r '.prerelease' <<<"$release_json")" == "true" ]]; then
+            echo "::notice::Release $TAG is a draft or prerelease; tap stays as it is."
+            exit 0
+          fi
+          if [[ -z "$asset_json" ]]; then
+            echo "::notice::Release $TAG has no $ASSET_NAME yet; tap stays as it is."
+            exit 0
+          fi
+
+          SHA256="$(jq -r '.digest // empty' <<<"$asset_json")"
+          SHA256="${SHA256#sha256:}"
+          if [[ -z "$SHA256" ]]; then
+            sums_url="$(jq -r '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' <<<"$release_json")"
+            if [[ -n "$sums_url" ]]; then
+              SHA256="$(curl -fsSL "$sums_url" | awk -v n="$ASSET_NAME" '$2 == n || $2 == "*"n { print $1 }' | head -1)"
+            fi
+          fi
+          if [[ -z "$SHA256" ]]; then
+            zip="$(mktemp)"
+            curl -fsSL -o "$zip" "$(jq -r '.browser_download_url' <<<"$asset_json")"
+            SHA256="$(sha256sum "$zip" | cut -d' ' -f1)"
+            rm -f "$zip"
+          fi
+          if ! [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "FAIL: could not determine a valid sha256 for $ASSET_NAME (got '$SHA256')" >&2
+            exit 1
+          fi
+          echo "Syncing $TAP_REPO $CASK_PATH to $VERSION ($SHA256)"
+
+          TAP_DIR="$(mktemp -d)"
+          ASKPASS="$(mktemp)"
+          trap 'rm -rf "$TAP_DIR" "$ASKPASS"' EXIT
+          printf '#!/bin/sh\ncase "$1" in Username*) echo x-access-token ;; *) echo "$HOMEBREW_TAP_TOKEN" ;; esac\n' > "$ASKPASS"
+          chmod 700 "$ASKPASS"
+          export GIT_ASKPASS="$ASKPASS" GIT_TERMINAL_PROMPT=0
+          git clone -q "https://github.com/${TAP_REPO}.git" "$TAP_DIR"
+
+          if [[ ! -f "$TAP_DIR/$CASK_PATH" ]]; then
+            echo "FAIL: $CASK_PATH not found in $TAP_REPO" >&2
+            exit 1
+          fi
+          CURRENT_VER="$(sed -n -E 's/^  version "([^"]+)"$/\1/p' "$TAP_DIR/$CASK_PATH")"
+          if [[ "$EVENT_NAME" != "workflow_dispatch" || -z "${INPUT_TAG:-}" ]] && [[ -n "$CURRENT_VER" && "$CURRENT_VER" != "$VERSION" ]]; then
+            newest="$(printf '%s\n%s\n' "$CURRENT_VER" "$VERSION" | sort -V | tail -1)"
+            if [[ "$newest" != "$VERSION" ]]; then
+              echo "::notice::Tap is already at newer version ${CURRENT_VER}; skipping ${VERSION}."
+              exit 0
+            fi
+          fi
+
+          VERSION="$VERSION" SHA256="$SHA256" ruby -e '
+            path = ARGV[0]
+            content = File.read(path)
+            content.sub!(/^  version "[^"]+"$/, %Q(  version "#{ENV.fetch("VERSION")}")) || abort("version line not found")
+            content.sub!(/^  sha256 "[^"]+"$/, %Q(  sha256 "#{ENV.fetch("SHA256")}")) || abort("sha256 line not found")
+            File.write(path, content)
+          ' "$TAP_DIR/$CASK_PATH"
+          ruby -c "$TAP_DIR/$CASK_PATH"
+
+          git -C "$TAP_DIR" config user.name "github-actions[bot]"
+          git -C "$TAP_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$TAP_DIR" add "$CASK_PATH"
+          if git -C "$TAP_DIR" diff --cached --quiet; then
+            echo "Tap already up to date at $VERSION."
+            exit 0
+          fi
+          git -C "$TAP_DIR" commit -q -m "chore: bump rusty-teams to v${VERSION}"
+          for attempt in 1 2 3; do
+            if git -C "$TAP_DIR" push -q origin HEAD:main; then
+              echo "Pushed rusty-teams $VERSION to $TAP_REPO."
+              exit 0
+            fi
+            sleep $((attempt * 5))
+            git -C "$TAP_DIR" fetch -q origin main
+            git -C "$TAP_DIR" rebase -q origin/main
+          done
+          echo "FAIL: could not push to $TAP_REPO after 3 attempts" >&2
+          exit 1

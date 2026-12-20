@@ -27,20 +27,23 @@
 # Linux and macOS (recommended)
 curl -fsSL https://rusty-teams.app/install.sh | sh
 
-# macOS with Homebrew
-brew tap danieldaeschle/rusty-teams https://github.com/danieldaeschle/rusty-teams
-brew install --cask danieldaeschle/rusty-teams/rusty-teams
+# macOS (Apple Silicon) with Homebrew, this fork's builds (recommended for this fork)
+brew install --cask hoanglong2311/tap/rusty-teams
+
+# Or tap directly from this fork repo
+brew tap hoanglong2311/rusty-teams https://github.com/hoanglong2311/rusty-teams
+brew install --cask hoanglong2311/rusty-teams/rusty-teams
 
 # Nightly build of main
 curl -fsSL https://rusty-teams.app/install.sh | sh -s -- --nightly
 ```
 
-On Windows, run the installer from [Releases](https://github.com/danieldaeschle/rusty-teams/releases). Then sign in with your work account: nothing to register, so it works in company tenants too.
+macOS builds of this fork are on the fork's [Releases](https://github.com/hoanglong2311/rusty-teams/releases). The `install.sh` script, Linux and Windows builds come from upstream. On Windows, run the installer from upstream [Releases](https://github.com/danieldaeschle/rusty-teams/releases). Then sign in with your work account: nothing to register, so it works in company tenants too.
 
 > [!NOTE]
-> The macOS app is not notarized yet ([#876](https://github.com/danieldaeschle/rusty-teams/issues/876)), so macOS blocks the first start. Allow it under System Settings > Privacy & Security > Open Anyway.
+> The macOS app is not notarized yet ([#876](https://github.com/danieldaeschle/rusty-teams/issues/876)). The Homebrew cask clears `com.apple.quarantine` after install, so the first start is not blocked. For a manual zip download, run `xattr -dr com.apple.quarantine "/Applications/Rusty Teams.app"` or allow it under System Settings > Privacy & Security > Open Anyway.
 
-A nightly updates to newer nightlies and then to the next release. Homebrew installs update with `brew upgrade`.
+A nightly updates to newer nightlies and then to the next release. Homebrew installs update with `brew upgrade --cask rusty-teams`.
 
 ## Features
 
