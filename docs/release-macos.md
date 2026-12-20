@@ -41,6 +41,7 @@ Pushing a `v*` tag directly to GitHub cannot bypass these checks:
 1. **`gate` job** (`ubuntu-latest`): fails fast if tracked files contain conflict markers, if the SemVer tag does not match `Cargo.toml [workspace.package].version`, and outputs `already_published=true` if a manual release with assets already exists for that tag (preventing CI from overwriting manual release assets).
 2. **`macos` job**: runs `cargo test -p app-base --lib --target aarch64-apple-darwin --release --locked` and `cargo check -p app --target aarch64-apple-darwin --release --locked`, builds with `TEAMS_RELEASE_TAG=$TAG`, and verifies `codesign --verify --deep --strict`, `Info.plist`, ZIP magic bytes `PK\x03\x04`, and embedded release tag string in the binary.
 3. **`release` job**: **never** auto-publishes on tag push. It only runs via `workflow_dispatch` on a `v*` tag with `smoke_verified: true`, when both `gate` and `macos` succeed and `already_published != true` (or publish locally via `scripts/release-macos.sh --publish --smoke-verified`). The Homebrew cask update step uses `continue-on-error: true` so branch protection on `main` does not mark a valid release red.
+4. **`Update Homebrew Tap` workflow** (`.github/workflows/homebrew-tap.yml`): bumps `version` and `sha256` of `Casks/rusty-teams.rb` in [`hoanglong2311/homebrew-tap`](https://github.com/hoanglong2311/homebrew-tap) when a stable release is published, edited or released, when a `v*` tag is pushed (after its release asset exists), or by hand (`gh workflow run homebrew-tap.yml -R hoanglong2311/rusty-teams [-f tag=vX.Y.Z]`). It skips drafts, prereleases and tags without a `rusty-teams-X.Y.Z-macos-arm64.zip` asset, and never moves the tap to an older version unless a tag is given by hand. Requires the repository secret `HOMEBREW_TAP_TOKEN` (fine-grained PAT, `Contents: Read and write` on `hoanglong2311/homebrew-tap`); without it the job only warns.
 
 ## Manual smoke checklist (before `--smoke-verified`)
 
@@ -67,7 +68,7 @@ Include these sections in `<notes.md>` (public English, zero internal/PII data):
 - **What's new in `vX.Y.Z`**: user-facing summary of changes.
 - **Upstream Sync & Conflict Resolution (What Happened)** *(when syncing upstream)*: every conflicted file, how it was resolved, and confirmation that fork features were not regressed.
 - **Previous Fork Features Included**: concise list of preserved fork features.
-- **Install / Update (macOS Apple Silicon)**: both in-app update (**Settings → About → Check now**) and manual zip steps including:
+- **Install / Update (macOS Apple Silicon)**: Homebrew (`brew install --cask hoanglong2311/tap/rusty-teams`, `brew upgrade --cask rusty-teams`), in-app update (**Settings → About → Check now**), and manual zip steps including:
   ```sh
   xattr -dr com.apple.quarantine "/Applications/Rusty Teams.app"
   ```
@@ -89,3 +90,5 @@ rm -rf target
 ```
 
 Use `--allow-branch` only for stage-only testing on a feature branch; it is rejected with `--publish`.
+
+`--publish` only cancels the tag `Build` run; `Update Homebrew Tap` keeps running and bumps `hoanglong2311/homebrew-tap`. Check it with `gh run list -R hoanglong2311/rusty-teams --workflow homebrew-tap.yml --limit 1`. The in-repo `Casks/rusty-teams.rb` is not bumped automatically (branch protection on `main`); update `version` and `sha256` in the next PR to keep the direct-tap install in step.

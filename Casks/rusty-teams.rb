@@ -1,11 +1,11 @@
 cask "rusty-teams" do
-  version "0.11.0"
-  sha256 "eb540429b49998d3e167d1a796e9c6061156cd6ae8b788b3f99a6e0cc3f07dbc"
+  version "0.11.2"
+  sha256 "4549afa711eacf540ac6ecb30a9af06f0640cd70c184844f5b3b12d8272ceef2"
 
-  url "https://github.com/danieldaeschle/rusty-teams/releases/download/v#{version}/rusty-teams-#{version}-macos-arm64.zip"
+  url "https://github.com/hoanglong2311/rusty-teams/releases/download/v#{version}/rusty-teams-#{version}-macos-arm64.zip"
   name "Rusty Teams"
-  desc "Native Microsoft Teams chat client"
-  homepage "https://rusty-teams.app/"
+  desc "Native Microsoft Teams chat client (community fork)"
+  homepage "https://github.com/hoanglong2311/rusty-teams"
 
   livecheck do
     url :url
@@ -16,6 +16,12 @@ cask "rusty-teams" do
   depends_on macos: :sonoma
 
   app "Rusty Teams.app"
+
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args:         ["-dr", "com.apple.quarantine", "{{appdir}}/Rusty Teams.app"],
+        must_succeed: false
+  end
 
   uninstall quit: [
     "app.rusty-teams.teams",
