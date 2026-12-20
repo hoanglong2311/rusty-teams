@@ -31,8 +31,16 @@ Every run enforces Gates 1–5 (fail-fast, cannot be skipped):
 | 2. Version & tag parity | Strict SemVer tag matches `Cargo.toml` version; release tag does not already exist on GitHub (`--publish`) | Tag/binary mismatch or overwriting an existing release |
 | 3. Disk & incremental guard | Removes `target/<target>/release/incremental`, sets `CARGO_INCREMENTAL=0`, requires ≥ 3 GiB free on `/` (warns < 6 GiB) | Disk exhaustion (`os error 28`) during release builds |
 | 4. Locked tests & check | `cargo test -p app-base --lib --target <target> --release --locked` and `cargo check -p app --target <target> --release --locked` | `ui_locale` parity breaks, `release_feed`/`macos_update` regressions, `custom_theme` WCAG failures, unlocked lockfile drift |
-| 5. Build & artifact verify | `TEAMS_RELEASE_TAG=$TAG scripts/build-macos.sh crates/app teams`, `codesign --verify --deep --strict`, `Info.plist` (`CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleIdentifier`), binary arch, ZIP magic `PK\x03\x04`, `SHA256SUMS` | Missing About version tag, invalid ad-hoc signature, corrupt zip, wrong arch/checksum |
+| 5. Build & artifact verify | `TEAMS_RELEASE_TAG=$TAG scripts/build-macos.sh crates/app teams`, `codesign --verify --deep --strict`, `Info.plist` (`CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleIdentifier`), binary arch, `strings` tag stamp check (`$TAG`), ZIP magic `PK\x03\x04`, `SHA256SUMS` | Missing About version tag, invalid ad-hoc signature, corrupt zip, wrong arch/checksum |
 | 6. Publish gate (`--publish`) | Requires `--smoke-verified`, non-empty `--notes-file`, `gh auth`, publishes release, cancels auto-triggered tag CI `Build` run | Unverified uploads or CI overwriting manual release assets |
+
+## CI enforcement (`.github/workflows/build.yml`)
+
+Pushing a `v*` tag directly to GitHub cannot bypass these checks:
+
+1. **`gate` job** (`ubuntu-latest`): fails fast if tracked files contain conflict markers, if the SemVer tag does not match `Cargo.toml [workspace.package].version`, and outputs `already_published=true` if a manual release with assets already exists for that tag (preventing CI from overwriting manual release assets).
+2. **`macos` job**: runs `cargo test -p app-base --lib --target aarch64-apple-darwin --release --locked` and `cargo check -p app --target aarch64-apple-darwin --release --locked`, builds with `TEAMS_RELEASE_TAG=$TAG`, and verifies `codesign --verify --deep --strict`, `Info.plist`, ZIP magic bytes `PK\x03\x04`, and embedded release tag string in the binary.
+3. **`release` job**: runs only when both `gate` and `macos` succeed and `already_published != true`. The Homebrew cask update step uses `continue-on-error: true` so branch protection on `main` does not mark a valid release red.
 
 ## Manual smoke checklist (before `--smoke-verified`)
 
