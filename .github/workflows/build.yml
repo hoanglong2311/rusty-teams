@@ -4,13 +4,20 @@
 # artifacts. Local release gate & checklist: docs/release-macos.md / scripts/release-macos.sh.
 name: Build
 
-# Builds run for tags (the release assets); pushes are tested in test.yml.
-# A `v*` tag also publishes a GitHub release; a tag with `-` (v0.2.0-rc.1) is a pre-release.
-# nightly.yml starts it with workflow_dispatch on a nightly tag.
+# Builds run for tags (gate + artifact build/verify only); pushes are tested in test.yml.
+# Pushing a `v*` tag never auto-publishes a GitHub Release without smoke attestation:
+# publish via scripts/release-macos.sh --publish --smoke-verified, or run workflow_dispatch
+# on a `v*` tag with smoke_verified=true.
 on:
   push:
     tags: ['*']
   workflow_dispatch:
+    inputs:
+      smoke_verified:
+        description: "Confirm manual smoke checklist in docs/release-macos.md passed (required to publish a GitHub Release)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -132,7 +139,7 @@ jobs:
   release:
     name: Release
     needs: [gate, macos]
-    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.already_published != 'true' && needs.macos.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke_verified == true && needs.gate.result == 'success' && needs.gate.outputs.already_published != 'true' && needs.macos.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

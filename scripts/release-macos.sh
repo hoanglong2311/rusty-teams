@@ -32,8 +32,8 @@ Environment:
   MIN_FREE_DISK_GIB             Minimum free GiB required on / (default: 3)
 
 Gates (fail-fast, cannot be skipped):
-  1. Repo & git hygiene         Clean tree, zero conflict markers, main synced on --publish, noreply email check
-  2. Version & tag parity       Strict SemVer tag == Cargo.toml [workspace.package].version, tag unpublished
+  1. Repo & git hygiene         Clean tree, zero conflict markers, main synced on --publish, noreply config + commit emails
+  2. Version & tag parity       Strict SemVer tag == Cargo.toml [workspace.package].version, tag unpublished and not pointing elsewhere
   3. Disk & incremental guard   >= 3 GiB free on /, clears incremental cache, sets CARGO_INCREMENTAL=0
   4. Locked tests & check       cargo test -p app-base --lib --release --locked + cargo check -p app --locked
   5. Build & artifact verify    TEAMS_RELEASE_TAG stamped, codesign --deep --strict, Info.plist, arch, PK header, SHA256SUMS
@@ -151,6 +151,32 @@ if [[ "$AUTHOR_EMAIL" != *@users.noreply.github.com ]]; then
   fi
 fi
 
+PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+CHECK_RANGE="HEAD^..HEAD"
+if [[ -n "$PREV_TAG" ]]; then
+  CHECK_RANGE="${PREV_TAG}..HEAD"
+fi
+EXCLUDES=()
+if git rev-parse --verify -q origin/main >/dev/null 2>&1; then
+  EXCLUDES+=(^origin/main)
+fi
+BAD_COMMITS=""
+while IFS='|' read -r sha ae ce; do
+  [[ -n "$sha" ]] || continue
+  if [[ "$ae" != *@users.noreply.github.com || "$ce" != *@users.noreply.github.com ]]; then
+    BAD_COMMITS+="${sha} (author=${ae}, committer=${ce})"$'\n'
+  fi
+done < <(git log --format='%h|%ae|%ce' "$CHECK_RANGE" "${EXCLUDES[@]+"${EXCLUDES[@]}"}")
+if [[ -n "$BAD_COMMITS" ]]; then
+  if [[ "$PUBLISH" -eq 1 && "${ALLOW_NON_NOREPLY_EMAIL:-0}" != "1" ]]; then
+    printf '%s' "$BAD_COMMITS" >&2
+    fail "Committed metadata contains non-noreply email(s) since ${PREV_TAG:-HEAD^} (set ALLOW_NON_NOREPLY_EMAIL=1 to override)"
+  else
+    warn "Committed metadata contains non-noreply email(s) since ${PREV_TAG:-HEAD^}:"
+    printf '%s' "$BAD_COMMITS" >&2
+  fi
+fi
+
 # Gate 2: Version & tag parity
 step "Gate 2/6: Version & tag parity"
 if [[ "$PRERELEASE" -eq 1 ]]; then
@@ -187,7 +213,21 @@ if [[ "$PUBLISH" -eq 1 ]]; then
   if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
     fail "GitHub Release $TAG already exists on $REPO"
   fi
-  echo "OK: gh authenticated and release $TAG does not yet exist on $REPO"
+  LOCAL_TAG_COMMIT="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" 2>/dev/null || true)"
+  if [[ -n "$LOCAL_TAG_COMMIT" && "$LOCAL_TAG_COMMIT" != "$LOCAL_HEAD" ]]; then
+    fail "Local tag $TAG already exists and points to $LOCAL_TAG_COMMIT != HEAD ($LOCAL_HEAD)"
+  fi
+  REMOTE_TAG_LINES="$(git ls-remote --tags "$REMOTE" "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+  if [[ -n "$REMOTE_TAG_LINES" ]]; then
+    REMOTE_TAG_COMMIT="$(printf '%s\n' "$REMOTE_TAG_LINES" | awk '/\^\{\}$/ { print $1 }' | tail -1)"
+    if [[ -z "$REMOTE_TAG_COMMIT" ]]; then
+      REMOTE_TAG_COMMIT="$(printf '%s\n' "$REMOTE_TAG_LINES" | awk 'NR==1 { print $1 }')"
+    fi
+    if [[ "$REMOTE_TAG_COMMIT" != "$LOCAL_HEAD" ]]; then
+      fail "Remote tag $TAG on $REMOTE already exists and points to $REMOTE_TAG_COMMIT != HEAD ($LOCAL_HEAD)"
+    fi
+  fi
+  echo "OK: gh authenticated, release $TAG does not exist on $REPO, and tag target is valid"
 fi
 
 TARGET="${MACOS_TARGET:-aarch64-apple-darwin}"
