@@ -2460,7 +2460,12 @@ impl TextSelection {
             };
             participant.runs.iter().any(|run| {
                 run.bounds.contains(&position)
-                    && selection_range_for_run(run, points.anchor, points.cursor).is_some_and(
+                    && selection_range_for_run(
+                        run,
+                        (points.anchor, BesideRun::FollowsDirection),
+                        (points.cursor, BesideRun::FollowsDirection),
+                    )
+                    .is_some_and(
                         |range| {
                             run.layout
                                 .index_for_position(position)

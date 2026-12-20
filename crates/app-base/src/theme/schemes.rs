@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{PoisonError, RwLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -430,6 +430,7 @@ pub const HIGH_CONTRAST: Palette = Palette {
 pub const AUBERGINE: ColorScheme = ColorScheme {
     id: "aubergine",
     name: "Aubergine",
+    locked_shade: None,
     dark: Palette {
         background: 0x160917,
         surface: 0x1d1320,
@@ -521,6 +522,7 @@ pub const AUBERGINE: ColorScheme = ColorScheme {
 pub const FROST_NAVY: ColorScheme = ColorScheme {
     id: "frost-navy",
     name: "Frost Navy",
+    locked_shade: None,
     dark: Palette {
         background: 0x0a1424,
         surface: 0x101f36,
