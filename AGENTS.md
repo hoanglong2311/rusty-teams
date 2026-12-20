@@ -56,3 +56,12 @@ The body follows the PR template: `## Summary` shown first (a few sentences, a B
 7. At most 5 open PRs, drafts included.
 8. Title: `type(scope): message`. Type is one of `feat fix perf refactor docs test chore ci build`, the scope is lowercase, no emoji. Write it from the user's view. It becomes the release note line.
 9. After opening, check the PR gate's comment, or run `python3 .github/scripts/pr_gate.py --dry-run <PR number>`. If it lists anything, add it; if the PR is a draft, mark it ready for review again.
+
+## Fork macOS release gate
+
+Before building or publishing any macOS release on this fork (`hoanglong2311/rusty-teams`), read [docs/release-macos.md](docs/release-macos.md) and use `scripts/release-macos.sh` — **never** publish directly with `gh release create` or push an unverified `v*` tag:
+
+1. **Version & branch**: bump `[workspace.package].version` in `Cargo.toml`, run `CARGO_INCREMENTAL=0 cargo update --workspace`, and merge into `main` via PR (`--merge` for upstream syncs, never squash). Never tag `vX.Y.Z` when `Cargo.toml` is still on an older version.
+2. **Public repo hygiene**: commit with a `@users.noreply.github.com` email (no company/personal email), no `Co-Authored-By`, and no internal or real-account data.
+3. **Mandatory local gate**: run `scripts/release-macos.sh vX.Y.Z` (enforces clean tree, zero conflict markers, `Cargo.toml == tag`, disk space & `CARGO_INCREMENTAL=0`, `cargo test -p app-base --lib --target aarch64-apple-darwin --release --locked`, `cargo check -p app --target aarch64-apple-darwin --release --locked`, `TEAMS_RELEASE_TAG` binary stamp, `codesign --verify --deep --strict`, `Info.plist`, ZIP magic `PK\x03\x04`, and `SHA256SUMS`).
+4. **Manual smoke & publish**: complete the smoke checklist in `docs/release-macos.md` on the built `.app`, get explicit confirmation, then publish via `scripts/release-macos.sh vX.Y.Z --publish --notes-file <notes.md> --smoke-verified` (also enforced in `.github/workflows/build.yml`, which skips CI overwrite when a manual release with assets already exists).
