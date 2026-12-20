@@ -1,16 +1,23 @@
 # Builds per README "Quick start": `cargo build -p app`, plus the Apple Silicon
 # macOS .app from scripts/build-macos.sh and the Linux packages from
 # packaging/linux/package.sh. Tests live in test.yml; this file only packages the
-# artifacts.
+# artifacts. Local release gate & checklist: docs/release-macos.md / scripts/release-macos.sh.
 name: Build
 
-# Builds run for tags (the release assets); pushes are tested in test.yml.
-# A `v*` tag also publishes a GitHub release; a tag with `-` (v0.2.0-rc.1) is a pre-release.
-# nightly.yml starts it with workflow_dispatch on a nightly tag.
+# Builds run for tags (gate + artifact build/verify only); pushes are tested in test.yml.
+# Pushing a `v*` tag never auto-publishes a GitHub Release without smoke attestation:
+# publish via scripts/release-macos.sh --publish --smoke-verified, or run workflow_dispatch
+# on a `v*` tag with smoke_verified=true.
 on:
   push:
     tags: ['*']
   workflow_dispatch:
+    inputs:
+      smoke_verified:
+        description: "Confirm manual smoke checklist in docs/release-macos.md passed (required to publish a GitHub Release)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -27,10 +34,57 @@ env:
   TEAMS_RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
 
 jobs:
+  gate:
+    name: Release gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      already_published: ${{ steps.check.outputs.already_published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if git grep -n -E '^(<<<<<<<|=======|>>>>>>>)'; then
+            echo "FAIL: Unresolved git conflict markers found in tracked files" >&2
+            exit 1
+          fi
+          already_published=false
+          if [[ "$REF_TYPE" == "tag" && "$REF_NAME" == v* ]]; then
+            if ! [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "FAIL: Invalid SemVer tag '$REF_NAME'" >&2
+              exit 1
+            fi
+            ver="${REF_NAME#v}"
+            cargo_ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+            if [[ "$ver" != "$cargo_ver" ]]; then
+              echo "FAIL: Tag version '$ver' does not match Cargo.toml version '$cargo_ver'" >&2
+              exit 1
+            fi
+            asset_count="$(gh release view "$REF_NAME" --repo "$REPO" --json assets --jq '.assets | length' 2>/dev/null || echo 0)"
+            if [[ "$asset_count" -ge 1 ]]; then
+              echo "Manual release $REF_NAME already exists with $asset_count asset(s); skipping CI build to prevent overwrite."
+              already_published=true
+            fi
+          fi
+          echo "already_published=$already_published" >> "$GITHUB_OUTPUT"
+
   macos:
     name: macOS
+    needs: [gate]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.already_published != 'true' }}
     runs-on: macos-latest
     timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -43,10 +97,39 @@ jobs:
           key: build
           save-if: false
 
+      - name: Locked tests & check
+        run: |
+          set -euo pipefail
+          cargo test -p app-base --lib --target aarch64-apple-darwin --release --locked
+          cargo check -p app --target aarch64-apple-darwin --release --locked
+
       # scripts/build-macos.sh builds the aarch64-apple-darwin binary and wraps
       # it in a .app with the icon (README "Quick start"); it needs Xcode CLT only.
       - name: Build
+        env:
+          TEAMS_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: scripts/build-macos.sh crates/app teams
+
+      - name: Verify artifact
+        env:
+          TEAMS_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          app="target/aarch64-apple-darwin/release/Rusty Teams.app"
+          zip="target/aarch64-apple-darwin/release/teams-macos.zip"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          cargo_ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          short_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          build_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")"
+          [[ "$short_ver" == "$cargo_ver" ]] || { echo "FAIL: CFBundleShortVersionString ($short_ver) != $cargo_ver" >&2; exit 1; }
+          [[ "$build_ver" == "$cargo_ver" ]] || { echo "FAIL: CFBundleVersion ($build_ver) != $cargo_ver" >&2; exit 1; }
+          [[ "$bundle_id" == "app.rusty-teams.teams" ]] || { echo "FAIL: CFBundleIdentifier ($bundle_id) != app.rusty-teams.teams" >&2; exit 1; }
+          magic="$(head -c 4 "$zip" | od -An -tx1 | tr -d ' \n')"
+          [[ "$magic" == "504b0304" ]] || { echo "FAIL: Unexpected ZIP magic '$magic'" >&2; exit 1; }
+          if [[ -n "$TEAMS_RELEASE_TAG" ]]; then
+            strings "$app/Contents/MacOS/teams" | grep -Fq "$TEAMS_RELEASE_TAG" || { echo "FAIL: Binary missing stamped tag '$TEAMS_RELEASE_TAG'" >&2; exit 1; }
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -55,10 +138,8 @@ jobs:
 
   release:
     name: Release
-    needs: [macos]
-    # A failed platform must not hide the artifacts the other jobs already uploaded.
-    # The job stays red afterwards when an expected asset is missing.
-    if: always() && !cancelled() && startsWith(github.ref, 'refs/tags/v')
+    needs: [gate, macos]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke_verified == true && needs.gate.result == 'success' && needs.gate.outputs.already_published != 'true' && needs.macos.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -180,6 +261,7 @@ jobs:
       # Points the Homebrew cask (Casks/rusty-teams.rb) at a stable release. Never moves it back.
       - name: Update Homebrew cask
         if: steps.package.outputs.publish == 'true' && !contains(github.ref_name, '-')
+        continue-on-error: true
         env:
           TAG: ${{ github.ref_name }}
         run: |
