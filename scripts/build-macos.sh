@@ -8,6 +8,8 @@
 #   MACOS_CODESIGN_IDENTITY   e.g. "Developer ID Application: …"
 #   MACOS_NOTARY_PROFILE      notarytool keychain profile (from `xcrun notarytool store-credentials`)
 # Without those env vars the .app is ad-hoc signed (fine for local / internal RC).
+# For publishing releases, use scripts/release-macos.sh so all local gates and
+# artifact checks run before upload (see docs/release-macos.md).
 #
 # Usage: scripts/build-macos.sh [crate-dir, default crates/app] [binary-or-example-name, default: the crate's only binary]
 set -euo pipefail
