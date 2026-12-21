@@ -195,6 +195,7 @@ pub(crate) fn mention_entries(mentions: &[OutgoingMention]) -> Option<Vec<Value>
 fn mention_entry(mention: &OutgoingMention) -> Option<Value> {
     let (mri, mention_type) = match &mention.target {
         MentionTarget::User { user_id } => (prefixed_mri(user_id, ORGID_PREFIX), "person"),
+        MentionTarget::Bot { bot_id } => (prefixed_mri(bot_id, BOT_PREFIX), "bot"),
         MentionTarget::Everyone { chat_id } => (chat_id.clone(), "everyone"),
         MentionTarget::Channel { channel_id } => (channel_id.clone(), "channel"),
         MentionTarget::Team { .. } | MentionTarget::Tag { .. } => return None,
@@ -452,6 +453,20 @@ mod tests {
         assert_eq!(entries[0]["mri"], "19:c@thread.tacv2");
         assert_eq!(entries[0]["mentionType"], "channel");
         assert_eq!(entries[0]["itemid"], "1");
+    }
+
+    #[test]
+    fn a_bot_mention_uses_the_28_prefix_and_bot_type() {
+        let bot = mention(
+            2,
+            MentionTarget::Bot {
+                bot_id: "bot-guid-1".into(),
+            },
+        );
+        let entries = mention_entries(&[bot]).unwrap();
+        assert_eq!(entries[0]["mri"], "28:bot-guid-1");
+        assert_eq!(entries[0]["mentionType"], "bot");
+        assert_eq!(entries[0]["itemid"], "2");
     }
 
     #[test]

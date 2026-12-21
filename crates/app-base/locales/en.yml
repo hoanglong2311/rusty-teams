@@ -1842,6 +1842,7 @@ composer:
     style_heading_2: "Heading 2"
     style_heading_3: "Heading 3"
   mention:
+    bot: "Bot"
     channel: "Channel"
     tag: "Tag"
     team: "Team"
