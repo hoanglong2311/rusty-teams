@@ -11,8 +11,9 @@ use super::POPUP_PADDING;
 use super::POPUP_ROW_HEIGHT;
 use super::POPUP_WIDTH;
 
-use super::super::avatar::{person_avatar, square_avatar};
+use super::super::avatar::{bot_avatar, person_avatar, square_avatar};
 use super::super::widgets::symbol;
+use crate::card_state::BotIdentity;
 use crate::data::Directory;
 use crate::i18n::tr;
 use crate::runtime;
@@ -59,6 +60,7 @@ fn candidate_subtitle(candidate: &MentionCandidate) -> String {
             .filter(|title| !title.trim().is_empty())
             .or_else(|| person.mail.clone())
             .unwrap_or_default(),
+        MentionCandidate::Bot { .. } => tr("composer.mention.bot"),
         MentionCandidate::Channel { .. } => tr("composer.mention.channel"),
         MentionCandidate::Team { .. } => tr("composer.mention.team"),
         MentionCandidate::Tag { .. } => tr("composer.mention.tag"),
@@ -71,6 +73,13 @@ fn candidate_avatar(candidate: &MentionCandidate, directory: &Directory) -> AnyE
     match candidate {
         MentionCandidate::Person(person) => {
             person_avatar(directory, Some(&person.user_id), name, 28.)
+        }
+        MentionCandidate::Bot { name, icon_url, .. } => {
+            let identity = BotIdentity {
+                name: name.clone(),
+                icon_url: icon_url.clone(),
+            };
+            bot_avatar(&identity, 28.)
         }
         MentionCandidate::Everyone { .. } => symbol_avatar("group", 28., 14.),
         MentionCandidate::Tag { .. } => symbol_avatar("tag", 28., 7.),
@@ -94,6 +103,7 @@ fn symbol_avatar(symbol_name: &str, size: f32, radius: f32) -> AnyElement {
 fn candidate_key(candidate: &MentionCandidate) -> &str {
     match candidate {
         MentionCandidate::Person(person) => &person.user_id,
+        MentionCandidate::Bot { bot_id, .. } => bot_id,
         MentionCandidate::Channel { channel_id, .. } => channel_id,
         MentionCandidate::Team { team_id, .. } => team_id,
         MentionCandidate::Everyone { chat_id } => chat_id,

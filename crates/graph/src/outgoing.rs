@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MentionTarget {
     User { user_id: String },
+    Bot { bot_id: String },
     Channel { channel_id: String },
     Team { team_id: String },
     Everyone { chat_id: String },
@@ -27,6 +28,9 @@ impl OutgoingMention {
         let mentioned = match &self.target {
             MentionTarget::User { user_id } => json!({
                 "user": {"id": user_id, "displayName": self.text, "userIdentityType": "aadUser"}
+            }),
+            MentionTarget::Bot { bot_id } => json!({
+                "application": {"id": bot_id, "displayName": self.text, "applicationIdentityType": "bot"}
             }),
             MentionTarget::Channel { channel_id } => json!({
                 "conversation": {"id": channel_id, "displayName": self.text, "conversationIdentityType": "channel"}
@@ -272,6 +276,32 @@ mod tests {
         assert_eq!(
             tag,
             json!({"id": 1, "mentionText": "Designers", "mentioned": {"tag": {"id": "tag-1", "displayName": "Designers"}}})
+        );
+    }
+
+    #[test]
+    fn bot_mention_matches_the_documented_payload() {
+        let bot = mention(
+            2,
+            "Helper Bot",
+            MentionTarget::Bot {
+                bot_id: "bot-guid-1".into(),
+            },
+        )
+        .to_json();
+        assert_eq!(
+            bot,
+            json!({
+                "id": 2,
+                "mentionText": "Helper Bot",
+                "mentioned": {
+                    "application": {
+                        "id": "bot-guid-1",
+                        "displayName": "Helper Bot",
+                        "applicationIdentityType": "bot"
+                    }
+                }
+            })
         );
     }
 

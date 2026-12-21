@@ -60,6 +60,16 @@ impl MentionInput {
         }
     }
 
+    pub fn bot(bot_id: &str, text: &str) -> Self {
+        MentionInput {
+            occurrence: None,
+            target: MentionTarget::Bot {
+                bot_id: chatsvc::cards::bot_guid(bot_id).to_owned(),
+            },
+            text: text.to_owned(),
+        }
+    }
+
     pub fn channel(channel_id: &str, text: &str) -> Self {
         MentionInput {
             occurrence: None,
@@ -343,7 +353,7 @@ pub(crate) fn ensure_allowed_in_chat(inputs: &[MentionInput]) -> Result<()> {
     if inputs.iter().any(|input| {
         !matches!(
             input.target,
-            MentionTarget::User { .. } | MentionTarget::Everyone { .. }
+            MentionTarget::User { .. } | MentionTarget::Bot { .. } | MentionTarget::Everyone { .. }
         )
     }) {
         return Err(Error::Unsupported(

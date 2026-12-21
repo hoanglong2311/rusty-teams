@@ -776,6 +776,63 @@ async fn people_candidates_list_members_first_then_the_directory_without_duplica
     assert!(engine.mention_candidates("unknown", "a", 5).await.is_err());
 }
 #[tokio::test]
+async fn chat_bots_appear_in_mention_candidates_and_can_be_mentioned() {
+    let fake = Arc::new(Fake::default());
+    *fake.apps.lock().unwrap() = vec![
+        chatsvc::ChatApp {
+            app_id: "app-bot".to_owned(),
+            name: "Helper Bot".to_owned(),
+            bot_ids: vec!["28:bot-helper".to_owned()],
+            small_image_url: Some("https://cdn.example.test/helper.png".to_owned()),
+            accent_color: None,
+            web_application_resource: None,
+            valid_domains: Vec::new(),
+        },
+        chatsvc::ChatApp {
+            app_id: "app-tab".to_owned(),
+            name: "Tab Only".to_owned(),
+            bot_ids: Vec::new(),
+            small_image_url: None,
+            accent_color: None,
+            web_application_resource: None,
+            valid_domains: Vec::new(),
+        },
+    ];
+    let engine = chat_engine(&fake, small_pages()).await;
+
+    let found = engine.mention_candidates(CHAT, "@help", 10).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(matches!(
+        &found[0],
+        MentionCandidate::Bot { bot_id, name, icon_url }
+            if bot_id == "bot-helper"
+                && name == "Helper Bot"
+                && icon_url.as_deref() == Some("https://cdn.example.test/helper.png")
+    ));
+    assert_eq!(
+        found[0].to_mention(),
+        MentionInput::bot("bot-helper", "Helper Bot")
+    );
+    assert!(
+        engine
+            .mention_candidates(CHAT, "tab", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    engine
+        .send_message_with_mentions(CHAT, "@Helper Bot status", None, &[found[0].to_mention()])
+        .await
+        .unwrap();
+    let posts = fake.chatsvc_posts.lock().unwrap().clone();
+    let mentions: serde_json::Value =
+        serde_json::from_str(posts[0].3["mentions"].as_str().unwrap()).unwrap();
+    assert_eq!(mentions.as_array().unwrap().len(), 1);
+    assert_eq!(mentions[0]["mri"], "28:bot-helper");
+    assert_eq!(mentions[0]["mentionType"], "bot");
+}
+#[tokio::test]
 async fn directory_accounts_without_an_email_address_are_not_offered() {
     let fake = Arc::new(Fake::default());
     let admin = |mail: serde_json::Value| -> User {

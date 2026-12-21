@@ -33,6 +33,11 @@ pub struct PersonCandidate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MentionCandidate {
     Person(PersonCandidate),
+    Bot {
+        bot_id: String,
+        name: String,
+        icon_url: Option<String>,
+    },
     Channel {
         channel_id: String,
         name: String,
@@ -55,7 +60,8 @@ impl MentionCandidate {
     pub fn display_name(&self) -> &str {
         match self {
             MentionCandidate::Person(person) => &person.display_name,
-            MentionCandidate::Channel { name, .. }
+            MentionCandidate::Bot { name, .. }
+            | MentionCandidate::Channel { name, .. }
             | MentionCandidate::Team { name, .. }
             | MentionCandidate::Tag { name, .. } => name,
             MentionCandidate::Everyone { .. } => EVERYONE_MENTION_TEXT,
@@ -68,6 +74,7 @@ impl MentionCandidate {
             MentionCandidate::Person(person) => {
                 crate::MentionInput::user(&person.user_id, &person.display_name)
             }
+            MentionCandidate::Bot { bot_id, name, .. } => crate::MentionInput::bot(bot_id, name),
             MentionCandidate::Channel { channel_id, name } => {
                 crate::MentionInput::channel(channel_id, name)
             }
@@ -171,6 +178,21 @@ impl<R: Remote> SyncEngine<R> {
                 .map(MentionCandidate::Person),
             &query,
         ));
+        if let Ok(apps) = self.chat_apps(conversation_id).await {
+            let bots = apps.into_iter().filter_map(|app| {
+                let raw_bot_id = app.bot_ids.into_iter().next()?;
+                let bot_id = chatsvc::cards::bot_guid(&raw_bot_id).to_owned();
+                if bot_id.is_empty() || !seen.insert(format!("{}{bot_id}", store::BOT_MRI_PREFIX)) {
+                    return None;
+                }
+                Some(MentionCandidate::Bot {
+                    bot_id,
+                    name: app.name,
+                    icon_url: app.small_image_url,
+                })
+            });
+            candidates.extend(ranked(bots, &query));
+        }
         if let Conversation::Channel { team_id } = &conversation {
             candidates.extend(ranked(
                 self.scope_entries(conversation_id, team_id)?,
@@ -490,6 +512,15 @@ mod tests {
         assert_eq!(
             tag.to_mention(),
             crate::MentionInput::tag("tag-1", "Design")
+        );
+        let bot = MentionCandidate::Bot {
+            bot_id: "bot-1".to_owned(),
+            name: "Helper".to_owned(),
+            icon_url: None,
+        };
+        assert_eq!(
+            bot.to_mention(),
+            crate::MentionInput::bot("bot-1", "Helper")
         );
     }
 
