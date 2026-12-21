@@ -303,18 +303,11 @@ Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.
   <table>
     <tr>
       <td align="center" width="160">
-        <a href="https://github.com/hoanglong2311">
-          <img src="https://github.com/hoanglong2311.png?size=96" width="80" alt="Long Nguyen"><br>
-          <b>Long Nguyen</b>
+        <a href="https://github.com/TTBQuang">
+          <img src="https://github.com/TTBQuang.png?size=96" width="80" alt="quangtran"><br>
+          <b>quangtran</b>
         </a><br>
-        <sub>@hoanglong2311</sub>
-      </td>
-      <td align="center" width="160">
-        <a href="https://github.com/bdhnhan">
-          <img src="https://github.com/bdhnhan.png?size=96" width="80" alt="Ren Bui"><br>
-          <b>Ren Bui</b>
-        </a><br>
-        <sub>@bdhnhan</sub>
+        <sub>@TTBQuang</sub>
       </td>
       <td align="center" width="160">
         <a href="https://github.com/tr0ngtin11">
@@ -324,11 +317,18 @@ Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.
         <sub>@tr0ngtin11</sub>
       </td>
       <td align="center" width="160">
-        <a href="https://github.com/TTBQuang">
-          <img src="https://github.com/TTBQuang.png?size=96" width="80" alt="quangtran"><br>
-          <b>quangtran</b>
+        <a href="https://github.com/bdhnhan">
+          <img src="https://github.com/bdhnhan.png?size=96" width="80" alt="Ren Bui"><br>
+          <b>Ren Bui</b>
         </a><br>
-        <sub>@TTBQuang</sub>
+        <sub>@bdhnhan</sub>
+      </td>
+      <td align="center" width="160">
+        <a href="https://github.com/hoanglong2311">
+          <img src="https://github.com/hoanglong2311.png?size=96" width="80" alt="Long Nguyen"><br>
+          <b>Long Nguyen</b>
+        </a><br>
+        <sub>@hoanglong2311</sub>
       </td>
     </tr>
   </table>
