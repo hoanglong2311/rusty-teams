@@ -1842,6 +1842,7 @@ composer:
     style_heading_2: Titolo 2
     style_heading_3: Titolo 3
   mention:
+    bot: Bot
     channel: Canale
     tag: Tag
     team: Team
