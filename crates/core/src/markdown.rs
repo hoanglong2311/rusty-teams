@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -9,6 +10,8 @@ static CODE_FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)```[^\n`]*\n(.*?)```").unwrap());
 static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([^`\n]+)`").unwrap());
 static BOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*([^*\n]+)\*\*").unwrap());
+static LINK_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[([^\]\n]+)\]\((https?://)").unwrap());
 
 static MENTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<at(?:\s+([^>]*))?>([^<>\n]{1,100})</at>").unwrap());
@@ -17,6 +20,44 @@ static MENTION_ID_ATTR: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 const LIST_MARKER: &str = "- ";
+
+/// Find the closing delimiter of a nonempty Markdown link destination.
+pub(crate) fn link_destination_end(
+    characters: impl Iterator<Item = (usize, char)>,
+) -> Option<usize> {
+    let mut depth = 0;
+    for (index, character) in characters {
+        match character {
+            '(' => depth += 1,
+            ')' if depth == 0 => return (index > 0).then_some(index),
+            ')' => depth -= 1,
+            character if character.is_whitespace() => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Match parentheses within each non-whitespace run once, even when destinations are incomplete.
+pub(crate) fn link_closes(
+    characters: impl DoubleEndedIterator<Item = (usize, char)>,
+) -> HashMap<usize, usize> {
+    let mut closes = HashMap::new();
+    let mut stack = Vec::new();
+    for (index, character) in characters.rev() {
+        match character {
+            ')' => stack.push(index),
+            '(' => {
+                if let Some(close) = stack.pop() {
+                    closes.insert(index, close);
+                }
+            }
+            character if character.is_whitespace() => stack.clear(),
+            _ => {}
+        }
+    }
+    closes
+}
 
 pub fn escape_html(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -167,90 +208,35 @@ fn inline_html(text: &str, dialect: Dialect) -> String {
 
 fn inline_markdown(text: &str, dialect: Dialect) -> String {
     let escaped = plain_text_to_html(text);
-    let mut bolded = INLINE_CODE.replace_all(&escaped, "<code>${1}</code>").into_owned();
-    for _ in 0..3 {
-        let next = BOLD.replace_all(&bolded, "<b>${1}</b>");
-        if next == bolded {
-            break;
-        }
-        bolded = next.into_owned();
-    }
+    let coded = INLINE_CODE.replace_all(&escaped, "<code>${1}</code>");
+    let bolded = BOLD.replace_all(&coded, "<b>${1}</b>");
     let styled = match dialect {
-        Dialect::Message => bolded,
+        Dialect::Message => bolded.into_owned(),
         Dialect::Card => italicize(&bolded),
     };
-    replace_markdown_links(&styled)
-}
-
-fn replace_markdown_links(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut index = 0;
-    while index < text.len() {
-        if text[index..].starts_with("<code>")
-            && let Some(close) = text[index..].find("</code>")
-        {
-            let end = index + close + "</code>".len();
-            out.push_str(&text[index..end]);
-            index = end;
+    let mut html = String::new();
+    let mut position = 0;
+    let mut search_from = 0;
+    let closes = link_closes(styled.char_indices());
+    while let Some(captures) = LINK_START.captures_at(&styled, search_from) {
+        let start = captures.get(0).expect("group 0 always exists");
+        let destination_start = start.end() - captures[2].len();
+        search_from = start.end();
+        let Some(&destination_end) = closes.get(&(destination_start - 1)) else {
+            continue;
+        };
+        if destination_end <= start.end() {
             continue;
         }
-        if text.as_bytes()[index] == b'['
-            && let Some((label_end, url_start, url_end)) = parse_bracket_link(text, index)
-        {
-            out.push_str("<a href=\"");
-            out.push_str(&text[url_start..url_end]);
-            out.push_str("\">");
-            out.push_str(&text[index + 1..label_end]);
-            out.push_str("</a>");
-            index = url_end + 1;
-            continue;
-        }
-        let ch = text[index..].chars().next().expect("valid utf8");
-        out.push(ch);
-        index += ch.len_utf8();
+        html.push_str(&styled[position..start.start()]);
+        html.push_str(r#"<a href=""#);
+        html.push_str(&styled[destination_start..destination_end]);
+        html.push_str(r#"">"#);
+        html.push_str(&captures[1]);
+        html.push_str("</a>");
+        position = destination_end + 1;
+        search_from = position;
     }
-    out
-}
-
-fn parse_bracket_link(text: &str, open: usize) -> Option<(usize, usize, usize)> {
-    let mut depth = 0usize;
-    let mut label_end = None;
-    for (offset, ch) in text[open..].char_indices() {
-        if ch == '\n' || text[open + offset..].starts_with("<br>") {
-            return None;
-        }
-        match ch {
-            '[' => depth += 1,
-            ']' => {
-                depth -= 1;
-                if depth == 0 {
-                    label_end = Some(open + offset);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    let label_end = label_end?;
-    if label_end <= open + 1 {
-        return None;
-    }
-    let after_label = &text[label_end + 1..];
-    if !after_label.starts_with("(https://") && !after_label.starts_with("(http://") {
-        return None;
-    }
-    let url_start = label_end + 2;
-    let url_tail = &text[url_start..];
-    let mut url_rel_end = None;
-    for (offset, ch) in url_tail.char_indices() {
-        if ch.is_whitespace() || ch == '<' || ch == '>' {
-            return None;
-        }
-        if ch == ')' {
-            url_rel_end = Some(offset);
-            break;
-        }
-    }
-    let url_rel_end = url_rel_end?;
-    Some((label_end, url_start, url_start + url_rel_end))
+    html.push_str(&styled[position..]);
+    html
 }
