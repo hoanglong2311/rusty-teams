@@ -296,6 +296,7 @@ dependencies = [
  "libc",
  "libloading 0.8.9",
  "log",
+ "lyon",
  "mcp",
  "mermaid-rs-renderer",
  "objc2 0.6.5",
