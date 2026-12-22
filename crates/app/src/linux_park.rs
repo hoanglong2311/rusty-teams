@@ -18,7 +18,7 @@
 //! browser does not count, and does not reset the count either.
 
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,8 @@ const PARK_DELAY: Duration = Duration::from_secs(60);
 const PARK_POLL: Duration = Duration::from_secs(15);
 /// Same idle window as Windows WebView2 (`webview::sleep::SLEEP_AFTER`).
 pub(crate) const SLEEP_AFTER: Duration = Duration::from_secs(180);
+/// Short grace window when a sleeping browser is woken solely for a background token lookup.
+pub(crate) const SHORT_SLEEP_AFTER: Duration = Duration::from_secs(15);
 /// How long the navigation to the park page may take before it counts as not landed.
 const PARK_SETTLE: Duration = Duration::from_secs(10);
 const PARK_CHECK: Duration = Duration::from_secs(1);
@@ -54,6 +56,7 @@ pub struct ParkClock {
     last_use: Mutex<Instant>,
     /// Last open or wake. Park attempts do not reset this, so sleep can follow 180 s after the last call.
     last_open: Mutex<Instant>,
+    short_sleep: AtomicBool,
 }
 
 impl ParkClock {
@@ -64,15 +67,29 @@ impl ParkClock {
             uses: AtomicU64::new(0),
             last_use: Mutex::new(Instant::now()),
             last_open: Mutex::new(Instant::now()),
+            short_sleep: AtomicBool::new(false),
         })
     }
 
     /// The tab was just opened or woken: leave it running for the quiet period.
     pub fn touch(&self) {
+        self.short_sleep.store(false, Ordering::SeqCst);
         let _ = self.mark_use();
         if let Ok(mut last_open) = self.last_open.lock() {
             *last_open = Instant::now();
         }
+    }
+
+    pub fn touch_background(&self) {
+        self.short_sleep.store(true, Ordering::SeqCst);
+        let _ = self.mark_use();
+        if let Ok(mut last_open) = self.last_open.lock() {
+            *last_open = Instant::now();
+        }
+    }
+
+    pub fn is_short_sleep(&self) -> bool {
+        self.short_sleep.load(Ordering::SeqCst)
     }
 
     /// Also call before a park, so the next try waits a full quiet period. Returns the new use
@@ -132,11 +149,16 @@ impl ParkClock {
 
     /// Idle long enough to stop the browser. Counts from the last open or wake, not from a park.
     pub(crate) fn sleep_due(&self, now: Instant) -> bool {
+        let wait = if self.short_sleep.load(Ordering::SeqCst) {
+            SHORT_SLEEP_AFTER
+        } else {
+            SLEEP_AFTER
+        };
         self.holds.load(Ordering::SeqCst) == 0
             && self
                 .last_open
                 .lock()
-                .is_ok_and(|last_open| now.duration_since(*last_open) >= SLEEP_AFTER)
+                .is_ok_and(|last_open| now.duration_since(*last_open) >= wait)
     }
 
     fn held(&self) -> bool {
@@ -614,6 +636,30 @@ mod tests {
         assert!(clock.sleep_due(Instant::now()));
         clock.touch();
         assert!(!clock.sleep_due(Instant::now()));
+    }
+
+    #[test]
+    fn background_token_lookup_uses_short_sleep_window() {
+        let clock = ParkClock::new();
+        clock.touch_background();
+        assert!(clock.is_short_sleep());
+        *clock.last_open.lock().unwrap() = Instant::now() - (SHORT_SLEEP_AFTER - Duration::from_secs(1));
+        assert!(!clock.sleep_due(Instant::now()));
+        *clock.last_open.lock().unwrap() = Instant::now() - SHORT_SLEEP_AFTER;
+        assert!(clock.sleep_due(Instant::now()));
+    }
+
+    #[test]
+    fn interactive_touch_promotes_short_sleep_back_to_full_window() {
+        let clock = ParkClock::new();
+        clock.touch_background();
+        assert!(clock.is_short_sleep());
+        clock.touch();
+        assert!(!clock.is_short_sleep());
+        *clock.last_open.lock().unwrap() = Instant::now() - SHORT_SLEEP_AFTER;
+        assert!(!clock.sleep_due(Instant::now()));
+        *clock.last_open.lock().unwrap() = Instant::now() - SLEEP_AFTER;
+        assert!(clock.sleep_due(Instant::now()));
     }
 
     #[test]

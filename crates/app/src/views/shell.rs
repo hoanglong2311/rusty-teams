@@ -1970,15 +1970,17 @@ impl Render for AppShell {
                         cx,
                     )),
             )
-            .child(
-                self.xmas.clone().cached(
-                    StyleRefinement::default()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                ),
-            )
+            .when(super::xmas::enabled(cx) && !cx.reduce_motion(), |root| {
+                root.child(
+                    self.xmas.clone().cached(
+                        StyleRefinement::default()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                    ),
+                )
+            })
             .children(splash)
             .children(self.email_prompt.clone())
             .children(self.lightbox.clone())

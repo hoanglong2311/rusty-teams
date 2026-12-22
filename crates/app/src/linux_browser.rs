@@ -1564,13 +1564,14 @@ impl LinuxTransport {
         })
     }
 
-    async fn wake_if_asleep(&self, parked: bool) -> session::Result<()> {
+    async fn wake_if_asleep(&self, parked: bool) -> session::Result<bool> {
         if !self.browser.is_asleep() {
-            return Ok(());
+            return Ok(false);
         }
         self.browser
             .wake_from_sleep(parked)
             .await
+            .map(|()| true)
             .map_err(|error| session::Error::NoBrowser {
                 endpoint: format!("127.0.0.1:{}", self.browser.config().port),
                 reason: error.to_string(),
@@ -1675,8 +1676,13 @@ impl session::Transport for LinuxTransport {
                 return Ok(None);
             }
             // Parked wake: token lookup on robots.txt. MCAS cannot use the park page.
-            self.wake_if_asleep(!self.browser.behind_mcas()).await?;
-            self.park.touch();
+            let parked = !self.browser.behind_mcas();
+            let woken = self.wake_if_asleep(parked).await?;
+            if parked && !with_events && (woken || self.park.is_short_sleep()) {
+                self.park.touch_background();
+            } else {
+                self.park.touch();
+            }
             self.inner.open(app, with_events).await
         })
     }
