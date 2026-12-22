@@ -134,7 +134,9 @@ fn render_block(
             .bg(theme::quote_fill())
             .text_size(px(12.5))
             .text_color(theme::text_muted())
-            .child(render_block_list(children, &id, own, depth, 6., text_color, cx, image))
+            .child(render_block_list(
+                children, &id, own, depth, 6., text_color, cx, image,
+            ))
             .into_any_element(),
         Block::Quote(children) => div()
             .w_full()
@@ -145,12 +147,16 @@ fn render_block(
             .rounded_r(px(4.))
             .bg(theme::quote_fill())
             .text_color(theme::text_soft())
-            .child(render_block_list(children, &id, own, depth, 6., text_color, cx, image))
+            .child(render_block_list(
+                children, &id, own, depth, 6., text_color, cx, image,
+            ))
             .into_any_element(),
         Block::Indent { level, children } => div()
             .w_full()
             .pl(px(f32::from(*level) * INDENT_STEP))
-            .child(render_block_list(children, &id, own, depth, 6., text_color, cx, image))
+            .child(render_block_list(
+                children, &id, own, depth, 6., text_color, cx, image,
+            ))
             .into_any_element(),
         Block::List {
             ordered,
@@ -1238,13 +1244,7 @@ pub fn split_highlights(
         .collect()
 }
 
-fn render_inline(
-    inline: &Inline,
-    id: String,
-    own: bool,
-    text_color: Hsla,
-    cx: &App,
-) -> AnyElement {
+fn render_inline(inline: &Inline, id: String, own: bool, text_color: Hsla, cx: &App) -> AnyElement {
     let mono = code_font(cx);
     let emoji_family = SharedString::from(theme::EMOJI_FONT_FAMILY);
     let keycaps = keycap_ranges(&inline.text);
@@ -1465,20 +1465,16 @@ fn highlight_for(style: StyleFlags, own: bool) -> HighlightStyle {
             color: None,
         });
     }
-    let accent = if own {
-        theme::accent_soft()
-    } else {
-        theme::accent_text()
-    };
     if style.mention {
         highlight.font_weight = Some(FontWeight::BOLD);
-        highlight.color = Some(accent);
+        highlight.color = Some(theme::mention_color(own));
     }
     if style.link {
-        highlight.color = Some(accent);
+        let link = theme::link_color(own);
+        highlight.color = Some(link);
         highlight.underline = Some(UnderlineStyle {
             thickness: px(1.),
-            color: Some(accent),
+            color: Some(link),
             wavy: false,
         });
     }
