@@ -1849,7 +1849,6 @@ composer:
   mention:
     bot: "봇"
     channel: "채널"
-    bot: "봇"
     tag: "태그"
     team: "팀"
   plus:

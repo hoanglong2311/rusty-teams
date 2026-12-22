@@ -1849,7 +1849,6 @@ composer:
   mention:
     bot: "機器人"
     channel: "頻道"
-    bot: "機器人"
     tag: "標籤"
     team: "團隊"
   plus:
