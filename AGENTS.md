@@ -89,6 +89,20 @@ The body follows the PR template: `## Summary` shown first (a few sentences, a B
 8. Title: `type(scope): message`. Type is one of `feat fix perf refactor docs test chore ci build`, the scope is lowercase, no emoji. Write it from the user's view. It becomes the release note line.
 9. After opening, check the PR gate's comment, or run `python3 .github/scripts/pr_gate.py --dry-run <PR number>`. If it lists anything, add it; if the PR is a draft, mark it ready for review again.
 
+## Fork upstream sync gate
+
+When merging upstream `main` into this fork (`hoanglong2311/rusty-teams`), complete all four checks before opening or merging the sync PR:
+
+1. **Pre-sync security audit**: review `fork/main...origin/main` in a read-only pass (secrets, injection, auth/TLS changes, CI workflows, scripts, dependencies) before pulling upstream commits into `main`.
+2. **Audit every fork-specific PR hunk-by-hunk**:
+   - List merged fork PRs (`git log --first-parent --merges --oneline origin/main..fork/main` or `gh pr list --state merged`) and inspect `git diff <merge-commit>^1..<merge-commit>` for every file they touched.
+   - Do **not** blindly run `git checkout --theirs` or `--ours` on files modified by the fork and patch only one piece back in.
+   - When upstream moves or splits crates (for example `crates/app-*` into `crates/ui/*`), verify every fork hunk in core, state, shared UI, and views is ported to its new path.
+3. **Run full test targets for touched areas, not single filtered test names**: run complete integration test files for any area customized by the fork or involved in conflicts (for example `CARGO_INCREMENTAL=0 cargo test --workspace --test adaptive_card --test markdown`, plus `toolbar_placement`, `settings_dialog`, `channel_delta`, `load_channel_records`, `bot_mention`, `ui_locale`, `release_feed`, and `crate_layers`).
+4. **Smoke-test & merge strategy**:
+   - Verify Adaptive Cards (nested-bracket Markdown links, `****bold****`, mentions, colors, wrapping columns, auto-sized images), hover reaction toolbar width on wide channel post/reply rows (not only short bubbles), and dialog z-order (opening Settings while a `@mention` or `:emoji` popup is open).
+   - Always merge upstream sync PRs with a merge commit (`--merge`), **never** squash.
+
 ## Fork macOS release gate
 
 Before building or publishing any macOS release on this fork (`hoanglong2311/rusty-teams`), read [docs/release-macos.md](docs/release-macos.md) and use `scripts/release-macos.sh` — **never** publish directly with `gh release create` or push an unverified `v*` tag:

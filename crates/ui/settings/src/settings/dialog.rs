@@ -28,6 +28,7 @@ use app_calendar_state::CalendarState;
 
 pub const BODY_SCROLL_DIVIDER: &str = "settings/main/body/divider-scroll";
 const BACKDROP_OPACITY: f32 = 0.55;
+const SETTINGS_LAYER_PRIORITY: usize = 10;
 pub(super) const PANEL_RADIUS: f32 = 10.;
 const CONTENT_MAX_WIDTH: f32 = 744.;
 const CLOSE_SIZE: f32 = 32.;
@@ -391,51 +392,54 @@ impl Render for SettingsDialog {
             .flex()
             .flex_col()
             .child(scroll_area);
-        div()
-            .id("settings-layer")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .child(
-                div()
-                    .id("settings-backdrop")
-                    .window_corners(window, cx)
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .bg(black().opacity(BACKDROP_OPACITY))
-                    .occlude()
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsDialogEvent::Close))),
-            )
-            .child(
-                h_flex()
-                    .id("settings-dialog")
-                    .debug_selector(|| "settings".into())
-                    .track_focus(&self.focus_handle)
-                    .on_key_down(cx.listener(Self::on_key_down))
-                    .absolute()
-                    .top(px(metrics.inset))
-                    .left(px(metrics.inset))
-                    .right(px(metrics.inset))
-                    .bottom(px(metrics.inset))
-                    .overflow_hidden()
-                    .rounded(px(PANEL_RADIUS))
-                    .dialog_surface()
-                    .text_color(theme::text())
-                    .occlude()
-                    .child(nav)
-                    .child(
-                        v_flex()
-                            .debug_selector(|| "settings/main".into())
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .child(self.header(metrics, cx))
-                            .child(with_top_edge(body, &self.body_scroll, BODY_SCROLL_DIVIDER)),
-                    ),
-            )
+        deferred(
+            div()
+                .id("settings-layer")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .id("settings-backdrop")
+                        .window_corners(window, cx)
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .bg(black().opacity(BACKDROP_OPACITY))
+                        .occlude()
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsDialogEvent::Close))),
+                )
+                .child(
+                    h_flex()
+                        .id("settings-dialog")
+                        .debug_selector(|| "settings".into())
+                        .track_focus(&self.focus_handle)
+                        .on_key_down(cx.listener(Self::on_key_down))
+                        .absolute()
+                        .top(px(metrics.inset))
+                        .left(px(metrics.inset))
+                        .right(px(metrics.inset))
+                        .bottom(px(metrics.inset))
+                        .overflow_hidden()
+                        .rounded(px(PANEL_RADIUS))
+                        .dialog_surface()
+                        .text_color(theme::text())
+                        .occlude()
+                        .child(nav)
+                        .child(
+                            v_flex()
+                                .debug_selector(|| "settings/main".into())
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .child(self.header(metrics, cx))
+                                .child(with_top_edge(body, &self.body_scroll, BODY_SCROLL_DIVIDER)),
+                        ),
+                ),
+        )
+        .with_priority(SETTINGS_LAYER_PRIORITY)
     }
 }
 

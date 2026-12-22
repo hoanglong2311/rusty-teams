@@ -122,6 +122,8 @@ settings:
     language: JAZYK
     regional_format: MIESTNE FORMÁTY
     theme: TÉMA
+    app_icon: IKONA APLIKÁCIE
+    custom_theme: "VLASTNÝ MOTÍV"
     appearance_and_sound: VZHĽAD A ZVUK
     sound: ZVUK
     spellcheck: KONTROLA PRAVOPISU
@@ -302,6 +304,30 @@ settings:
   appearance:
     color_scheme: Farebná schéma
     color_scheme_detail: Farby používané v aplikácii Rusty Teams
+    app_icon: Ikona aplikácie
+    app_icon_detail: Vlastný obrázok pre Dock, lištu a okná
+    app_icon_choose: Vybrať obrázok
+    app_icon_reset: Obnoviť predvolenú
+    app_icon_wrong_type: "Vyberte obrázok PNG, JPG, WebP, GIF, BMP alebo ICO."
+    app_icon_too_large: "Obrázok je príliš veľký (max. 10 MiB)."
+    app_icon_unreadable: "Tento obrázok sa nepodarilo načítať."
+    custom_theme: "Vlastný motív z obrázka"
+    custom_theme_detail: "Nahrajte obrázok ako rozmazané pozadie a automaticky vygenerujte farby motívu"
+    custom_theme_upload: "Nahrať obrázok"
+    custom_theme_disable: "Použiť vstavaný motív"
+    custom_theme_name: "Názov motívu"
+    custom_theme_save_name: "Uložiť názov"
+    custom_theme_delete: "Odstrániť"
+    custom_theme_accent: "Farba zvýraznenia"
+    custom_theme_accent_auto: "Auto"
+    custom_theme_blur: "Rozmazanie pozadia"
+    custom_theme_opacity: "Priehľadnosť panelov"
+    custom_theme_dim: "Stmavenie pozadia"
+    custom_theme_reset: "Obnoviť predvolené"
+    custom_theme_wrong_type: "Vyberte obrázok PNG, JPG, WebP, GIF alebo BMP."
+    custom_theme_too_large: "Obrázok je príliš veľký (max. 20 MiB)."
+    custom_theme_unreadable: "Tento obrázok sa nepodarilo načítať."
+    custom_theme_too_many: "Môžete uložiť najviac 20 vlastných motívov."
     color_scheme_detail_custom: "Farby používané v aplikácii Rusty Teams. Vlastné schémy pridáte ako súbory .toml v %{path}"
     theme: Téma
     theme_detail: Téma používaná v aplikácii Teams
@@ -1596,6 +1622,11 @@ conversation:
     shared: Zdieľané
     chat: Chat
     recap: Súhrn
+  thread_pane:
+    title: Vlákno
+    close: Zavrieť vlákno
+    reply_count_one: "1 odpoveď"
+    reply_count_many: "%{count} odpovedí"
   details:
     open_channel: Otvoriť podrobnosti kanála
     close_channel: Zavrieť podrobnosti kanála
@@ -2202,6 +2233,9 @@ state:
   share_outlook: "Zdieľať do Outlooku"
   channel:
     notifications: "Upozornenia kanála"
+    layout: "Rozloženie"
+    layout_posts: "Príspevky"
+    layout_threads: "Vlákna"
     pin: "Pripnúť"
     unpin: "Odopnúť"
     show: "Zobraziť"

@@ -122,6 +122,8 @@ settings:
     language: JĘZYK
     regional_format: FORMAT REGIONALNY
     theme: MOTYW
+    app_icon: IKONA APLIKACJI
+    custom_theme: "WŁASNY MOTYW"
     appearance_and_sound: WYGLĄD I DŹWIĘK
     sound: DŹWIĘK
     spellcheck: SPRAWDZANIE PISOWNI
@@ -302,6 +304,30 @@ settings:
   appearance:
     color_scheme: Schemat kolorów
     color_scheme_detail: Kolory używane w Rusty Teams
+    app_icon: Ikona aplikacji
+    app_icon_detail: Własny obrazek dla Docka, zasobnika i okien
+    app_icon_choose: Wybierz obraz
+    app_icon_reset: Przywróć domyślną
+    app_icon_wrong_type: "Wybierz obraz PNG, JPG, WebP, GIF, BMP lub ICO."
+    app_icon_too_large: "Obraz jest za duży (maks. 10 MiB)."
+    app_icon_unreadable: "Nie można odczytać tego obrazu."
+    custom_theme: "Własny motyw z obrazu"
+    custom_theme_detail: "Prześlij obraz jako rozmyte tło i automatycznie dobierz kolory motywu"
+    custom_theme_upload: "Prześlij obraz"
+    custom_theme_disable: "Użyj wbudowanego motywu"
+    custom_theme_name: "Nazwa motywu"
+    custom_theme_save_name: "Zapisz nazwę"
+    custom_theme_delete: "Usuń"
+    custom_theme_accent: "Kolor akcentu"
+    custom_theme_accent_auto: "Auto"
+    custom_theme_blur: "Rozmycie tła"
+    custom_theme_opacity: "Nieprzezroczystość paneli"
+    custom_theme_dim: "Przyciemnienie tła"
+    custom_theme_reset: "Przywróć domyślne"
+    custom_theme_wrong_type: "Wybierz obraz PNG, JPG, WebP, GIF lub BMP."
+    custom_theme_too_large: "Obraz jest za duży (maks. 20 MiB)."
+    custom_theme_unreadable: "Nie można odczytać tego obrazu."
+    custom_theme_too_many: "Możesz zapisać maksymalnie 20 własnych motywów."
     color_scheme_detail_custom: "Kolory używane w Rusty Teams. Własne schematy dodasz jako pliki .toml w %{path}"
     theme: Motyw
     theme_detail: Motyw używany w Teams
@@ -1596,6 +1622,11 @@ conversation:
     shared: Udostępnione
     chat: Czat
     recap: Podsumowanie
+  thread_pane:
+    title: Wątek
+    close: Zamknij wątek
+    reply_count_one: "1 odpowiedź"
+    reply_count_many: "%{count} odpowiedzi"
   details:
     open_channel: Otwórz szczegóły kanału
     close_channel: Zamknij szczegóły kanału
@@ -2202,6 +2233,9 @@ state:
   share_outlook: "Udostępnij w programie Outlook"
   channel:
     notifications: "Powiadomienia kanału"
+    layout: "Układ"
+    layout_posts: "Wpisy"
+    layout_threads: "Wątki"
     pin: "Przypnij"
     unpin: "Odepnij"
     show: "Pokaż"

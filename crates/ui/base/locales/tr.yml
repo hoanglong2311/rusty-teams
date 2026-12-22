@@ -122,6 +122,8 @@ settings:
     language: DİL
     regional_format: BÖLGESEL BİÇİM
     theme: TEMA
+    app_icon: UYGULAMA SİMGESİ
+    custom_theme: "ÖZEL TEMA"
     appearance_and_sound: GÖRÜNÜM VE SES
     sound: SES
     spellcheck: "YAZIM DENETİMİ"
@@ -302,6 +304,30 @@ settings:
   appearance:
     color_scheme: Renk şeması
     color_scheme_detail: Rusty Teams için kullanılacak renkler
+    app_icon: Uygulama simgesi
+    app_icon_detail: Dock, sistem tepsisi ve pencereler için özel görsel
+    app_icon_choose: Görsel seç
+    app_icon_reset: Varsayılana sıfırla
+    app_icon_wrong_type: "PNG, JPG, WebP, GIF, BMP veya ICO görseli seçin."
+    app_icon_too_large: "Görsel çok büyük (en fazla 10 MiB)."
+    app_icon_unreadable: "Bu görsel okunamadı."
+    custom_theme: "Görselden özel tema"
+    custom_theme_detail: "Bulanık arka plan olarak kullanmak ve tema renklerini otomatik oluşturmak için bir görsel yükleyin"
+    custom_theme_upload: "Görsel yükle"
+    custom_theme_disable: "Yerleşik temayı kullan"
+    custom_theme_name: "Tema adı"
+    custom_theme_save_name: "Adı kaydet"
+    custom_theme_delete: "Sil"
+    custom_theme_accent: "Vurgu rengi"
+    custom_theme_accent_auto: "Otomatik"
+    custom_theme_blur: "Arka plan bulanıklığı"
+    custom_theme_opacity: "Panel opaklığı"
+    custom_theme_dim: "Arka plan karartma"
+    custom_theme_reset: "Varsayılanlara sıfırla"
+    custom_theme_wrong_type: "Bir PNG, JPG, WebP, GIF veya BMP görseli seçin."
+    custom_theme_too_large: "Görsel çok büyük (en fazla 20 MiB)."
+    custom_theme_unreadable: "Bu görsel okunamadı."
+    custom_theme_too_many: "En fazla 20 özel tema kaydedebilirsiniz."
     color_scheme_detail_custom: "Rusty Teams için kullanılacak renkler. Kendi şemalarınızı %{path} içine .toml dosyaları olarak ekleyin"
     theme: Tema
     theme_detail: Teams için kullanılacak tema
@@ -1596,6 +1622,11 @@ conversation:
     shared: Paylaşılanlar
     chat: Sohbet
     recap: Özet
+  thread_pane:
+    title: Konu
+    close: Konuyu kapat
+    reply_count_one: "1 yanıt"
+    reply_count_many: "%{count} yanıt"
   details:
     open_channel: Kanal ayrıntılarını aç
     close_channel: Kanal ayrıntılarını kapat
@@ -2202,6 +2233,9 @@ state:
   share_outlook: Outlook'ta paylaş
   channel:
     notifications: Kanal bildirimleri
+    layout: "Düzen"
+    layout_posts: "Gönderiler"
+    layout_threads: "Konular"
     pin: Sabitle
     unpin: Sabitlemeyi kaldır
     show: Göster

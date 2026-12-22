@@ -122,6 +122,8 @@ settings:
     language: МОВА
     regional_format: РЕГІОНАЛЬНИЙ ФОРМАТ
     theme: ТЕМА
+    app_icon: ЗНАЧОК ПРОГРАМИ
+    custom_theme: "ВЛАСНА ТЕМА"
     appearance_and_sound: ВИГЛЯД І ЗВУК
     sound: ЗВУК
     spellcheck: "ПЕРЕВІРКА ОРФОГРАФІЇ"
@@ -302,6 +304,30 @@ settings:
   appearance:
     color_scheme: Колірна схема
     color_scheme_detail: Кольори для Rusty Teams
+    app_icon: Значок програми
+    app_icon_detail: Власне зображення для Dock, трею та вікон
+    app_icon_choose: Вибрати зображення
+    app_icon_reset: Скинути за замовчуванням
+    app_icon_wrong_type: "Виберіть зображення PNG, JPG, WebP, GIF, BMP або ICO."
+    app_icon_too_large: "Зображення завелике (макс. 10 МіБ)."
+    app_icon_unreadable: "Не вдалося прочитати це зображення."
+    custom_theme: "Власна тема із зображення"
+    custom_theme_detail: "Завантажте зображення як розмите тло й автоматично згенеруйте кольори теми"
+    custom_theme_upload: "Завантажити зображення"
+    custom_theme_disable: "Використати вбудовану тему"
+    custom_theme_name: "Назва теми"
+    custom_theme_save_name: "Зберегти назву"
+    custom_theme_delete: "Видалити"
+    custom_theme_accent: "Акцентний колір"
+    custom_theme_accent_auto: "Авто"
+    custom_theme_blur: "Розмиття тла"
+    custom_theme_opacity: "Непрозорість панелей"
+    custom_theme_dim: "Затемнення тла"
+    custom_theme_reset: "Скинути"
+    custom_theme_wrong_type: "Оберіть зображення PNG, JPG, WebP, GIF або BMP."
+    custom_theme_too_large: "Зображення завелике (макс. 20 МіБ)."
+    custom_theme_unreadable: "Не вдалося прочитати це зображення."
+    custom_theme_too_many: "Можна зберегти до 20 власних тем."
     color_scheme_detail_custom: "Кольори для Rusty Teams. Власні схеми додайте як файли .toml у %{path}"
     theme: Тема
     theme_detail: Тема для Teams
@@ -1596,6 +1622,11 @@ conversation:
     shared: Спільні
     chat: Чат
     recap: Підсумок
+  thread_pane:
+    title: Гілка
+    close: Закрити гілку
+    reply_count_one: "1 відповідь"
+    reply_count_many: "%{count} відповідей"
   details:
     open_channel: Відкрити відомості про канал
     close_channel: Закрити відомості про канал
@@ -2202,6 +2233,9 @@ state:
   share_outlook: "Поділитися в Outlook"
   channel:
     notifications: "Сповіщення каналу"
+    layout: "Макет"
+    layout_posts: "Дописи"
+    layout_threads: "Гілки"
     pin: "Закріпити"
     unpin: "Відкріпити"
     show: "Показати"

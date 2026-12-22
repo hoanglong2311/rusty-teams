@@ -122,6 +122,8 @@ settings:
     language: LANGUAGE
     regional_format: REGIONAL FORMAT
     theme: THEME
+    app_icon: APP ICON
+    custom_theme: "CUSTOM THEME"
     appearance_and_sound: APPEARANCE AND SOUND
     sound: SOUND
     spellcheck: SPELL CHECK
@@ -302,6 +304,30 @@ settings:
   appearance:
     color_scheme: Color scheme
     color_scheme_detail: The colors to use for Rusty Teams
+    app_icon: App icon
+    app_icon_detail: Custom image for Dock, tray, and windows
+    app_icon_choose: Choose image
+    app_icon_reset: Reset to default
+    app_icon_wrong_type: "Choose a PNG, JPG, WebP, GIF, BMP, or ICO image."
+    app_icon_too_large: "Image is too large (10 MiB max)."
+    app_icon_unreadable: "Could not read that image."
+    custom_theme: "Custom theme from image"
+    custom_theme_detail: "Upload an image to use as a blurred backdrop and auto-generate theme colors"
+    custom_theme_upload: "Upload image"
+    custom_theme_disable: "Use built-in theme"
+    custom_theme_name: "Theme name"
+    custom_theme_save_name: "Save name"
+    custom_theme_delete: "Delete"
+    custom_theme_accent: "Accent color"
+    custom_theme_accent_auto: "Auto"
+    custom_theme_blur: "Background blur"
+    custom_theme_opacity: "Panel opacity"
+    custom_theme_dim: "Background dim"
+    custom_theme_reset: "Reset defaults"
+    custom_theme_wrong_type: "Choose a PNG, JPG, WebP, GIF, or BMP image."
+    custom_theme_too_large: "Image is too large (20 MiB max)."
+    custom_theme_unreadable: "Could not read that image."
+    custom_theme_too_many: "You can save up to 20 custom themes."
     color_scheme_detail_custom: "The colors to use for Rusty Teams. Add your own as .toml files in %{path}"
     theme: Theme
     theme_detail: The theme to use for Teams
@@ -1596,6 +1622,11 @@ conversation:
     shared: Shared
     chat: Chat
     recap: Recap
+  thread_pane:
+    title: Thread
+    close: Close thread
+    reply_count_one: "1 reply"
+    reply_count_many: "%{count} replies"
   details:
     open_channel: Open channel details
     close_channel: Close channel details
@@ -2202,6 +2233,9 @@ state:
   share_outlook: "Share to Outlook"
   channel:
     notifications: "Channel notifications"
+    layout: "Layout"
+    layout_posts: "Posts"
+    layout_threads: "Threads"
     pin: "Pin"
     unpin: "Unpin"
     show: "Show"

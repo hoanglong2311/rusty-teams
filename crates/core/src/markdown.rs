@@ -10,8 +10,6 @@ static CODE_FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)```[^\n`]*\n(.*?)```").unwrap());
 static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([^`\n]+)`").unwrap());
 static BOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*([^*\n]+)\*\*").unwrap());
-static LINK_START: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[([^\]\n]+)\]\((https?://)").unwrap());
 
 static MENTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<at(?:\s+([^>]*))?>([^<>\n]{1,100})</at>").unwrap());
@@ -208,35 +206,91 @@ fn inline_html(text: &str, dialect: Dialect) -> String {
 
 fn inline_markdown(text: &str, dialect: Dialect) -> String {
     let escaped = plain_text_to_html(text);
-    let coded = INLINE_CODE.replace_all(&escaped, "<code>${1}</code>");
-    let bolded = BOLD.replace_all(&coded, "<b>${1}</b>");
+    let mut bolded = INLINE_CODE.replace_all(&escaped, "<code>${1}</code>").into_owned();
+    for _ in 0..3 {
+        let next = BOLD.replace_all(&bolded, "<b>${1}</b>");
+        if next == bolded {
+            break;
+        }
+        bolded = next.into_owned();
+    }
     let styled = match dialect {
-        Dialect::Message => bolded.into_owned(),
+        Dialect::Message => bolded,
         Dialect::Card => italicize(&bolded),
     };
-    let mut html = String::new();
-    let mut position = 0;
-    let mut search_from = 0;
-    let closes = link_closes(styled.char_indices());
-    while let Some(captures) = LINK_START.captures_at(&styled, search_from) {
-        let start = captures.get(0).expect("group 0 always exists");
-        let destination_start = start.end() - captures[2].len();
-        search_from = start.end();
-        let Some(&destination_end) = closes.get(&(destination_start - 1)) else {
-            continue;
-        };
-        if destination_end <= start.end() {
+    replace_markdown_links(&styled)
+}
+
+fn replace_markdown_links(text: &str) -> String {
+    let closes = link_closes(text.char_indices());
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < text.len() {
+        if text[index..].starts_with("<code>")
+            && let Some(close) = text[index..].find("</code>")
+        {
+            let end = index + close + "</code>".len();
+            out.push_str(&text[index..end]);
+            index = end;
             continue;
         }
-        html.push_str(&styled[position..start.start()]);
-        html.push_str(r#"<a href=""#);
-        html.push_str(&styled[destination_start..destination_end]);
-        html.push_str(r#"">"#);
-        html.push_str(&captures[1]);
-        html.push_str("</a>");
-        position = destination_end + 1;
-        search_from = position;
+        if text.as_bytes()[index] == b'['
+            && let Some((label_end, url_start, url_end)) = parse_bracket_link(text, index, &closes)
+        {
+            out.push_str("<a href=\"");
+            out.push_str(&text[url_start..url_end]);
+            out.push_str("\">");
+            out.push_str(&text[index + 1..label_end]);
+            out.push_str("</a>");
+            index = url_end + 1;
+            continue;
+        }
+        let ch = text[index..].chars().next().expect("valid utf8");
+        out.push(ch);
+        index += ch.len_utf8();
     }
-    html.push_str(&styled[position..]);
-    html
+    out
+}
+
+fn parse_bracket_link(
+    text: &str,
+    open: usize,
+    closes: &HashMap<usize, usize>,
+) -> Option<(usize, usize, usize)> {
+    let mut depth = 0usize;
+    let mut label_end = None;
+    for (offset, ch) in text[open..].char_indices() {
+        if ch == '\n' {
+            return None;
+        }
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    label_end = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let label_end = label_end?;
+    if label_end <= open + 1 {
+        return None;
+    }
+    let after_label = &text[label_end + 1..];
+    let scheme_len = if after_label.starts_with("(https://") {
+        "https://".len()
+    } else if after_label.starts_with("(http://") {
+        "http://".len()
+    } else {
+        return None;
+    };
+    let url_start = label_end + 2;
+    let &url_end = closes.get(&(url_start - 1))?;
+    if url_end <= url_start + scheme_len || text[url_start..url_end].contains(['<', '>']) {
+        return None;
+    }
+    Some((label_end, url_start, url_end))
 }

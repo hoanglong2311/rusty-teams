@@ -42,6 +42,16 @@ pub fn render_blocks(blocks: &[Block], id: &str, own: bool, cx: &App) -> AnyElem
     render_blocks_with_images(blocks, id, own, None, cx, &|_, _| None)
 }
 
+pub fn render_blocks_with_color(
+    blocks: &[Block],
+    id: &str,
+    own: bool,
+    text_color: Hsla,
+    cx: &App,
+) -> AnyElement {
+    render_block_list(blocks, id, own, 0, 6., None, text_color, cx, &|_, _| None)
+}
+
 type ImageView<'a> = dyn Fn(&str, &str) -> Option<AnyElement> + 'a;
 
 /// `trailing_room` reserves that much room after the last line of text, for the time of a bubble.
@@ -53,7 +63,17 @@ pub fn render_blocks_with_images(
     cx: &App,
     image: &ImageView<'_>,
 ) -> AnyElement {
-    render_block_list(blocks, id, own, 0, 6., trailing_room, cx, image)
+    render_block_list(
+        blocks,
+        id,
+        own,
+        0,
+        6.,
+        trailing_room,
+        theme::text(),
+        cx,
+        image,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -64,6 +84,7 @@ fn render_block_list(
     depth: usize,
     gap: f32,
     trailing_room: Option<usize>,
+    text_color: Hsla,
     cx: &App,
     image: &ImageView<'_>,
 ) -> AnyElement {
@@ -73,17 +94,28 @@ fn render_block_list(
         .gap(px(gap))
         .children(blocks.iter().enumerate().map(|(index, block)| {
             let room = trailing_room.filter(|_| index == last_index);
-            render_block(block, format!("{id}-{index}"), own, depth, room, cx, image)
+            render_block(
+                block,
+                format!("{id}-{index}"),
+                own,
+                depth,
+                room,
+                text_color,
+                cx,
+                image,
+            )
         }))
         .into_any_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_block(
     block: &Block,
     id: String,
     own: bool,
     depth: usize,
     trailing_room: Option<usize>,
+    text_color: Hsla,
     cx: &App,
     image: &ImageView<'_>,
 ) -> AnyElement {
@@ -91,16 +123,16 @@ fn render_block(
         Block::Paragraph(inline) => match trailing_room {
             Some(room) => {
                 let padded = inline.with_trailing_room(room);
-                render_inline(&padded, id, own, cx)
+                render_inline(&padded, id, own, text_color, cx)
             }
-            None => render_inline(inline, id, own, cx),
+            None => render_inline(inline, id, own, text_color, cx),
         },
         Block::Heading { level, inline } => div()
             .w_full()
             .text_size(px(heading_size(*level)))
             .line_height(relative(1.3))
             .font_weight(FontWeight::BOLD)
-            .child(render_inline(inline, id, own, cx))
+            .child(render_inline(inline, id, own, text_color, cx))
             .into_any_element(),
         Block::Code { language, code } => render_code(language.as_deref(), code, id, own, cx),
         Block::CodeLine { code } => render_code_line(code, id, own, cx),
@@ -128,7 +160,7 @@ fn render_block(
             .text_size(px(12.5))
             .text_color(theme::text_muted())
             .child(render_block_list(
-                children, &id, own, depth, 6., None, cx, image,
+                children, &id, own, depth, 6., None, text_color, cx, image,
             ))
             .into_any_element(),
         Block::Quote(children) => div()
@@ -141,14 +173,14 @@ fn render_block(
             .bg(theme::quote_fill())
             .text_color(theme::text_soft())
             .child(render_block_list(
-                children, &id, own, depth, 6., None, cx, image,
+                children, &id, own, depth, 6., None, text_color, cx, image,
             ))
             .into_any_element(),
         Block::Indent { level, children } => div()
             .w_full()
             .pl(px(f32::from(*level) * INDENT_STEP))
             .child(render_block_list(
-                children, &id, own, depth, 6., None, cx, image,
+                children, &id, own, depth, 6., None, text_color, cx, image,
             ))
             .into_any_element(),
         Block::List {
@@ -163,6 +195,7 @@ fn render_block(
                 depth + 1,
                 LIST_GAP,
                 trailing_room.filter(|_| index + 1 == items.len()),
+                text_color,
                 cx,
                 image,
             )
@@ -701,6 +734,7 @@ pub fn render_table(
                                     &content.inline,
                                     format!("{id}-{row_index}-{column}"),
                                     own,
+                                    theme::text(),
                                     cx,
                                 ))
                             }),
@@ -1265,7 +1299,13 @@ pub fn split_highlights(
         .collect()
 }
 
-fn render_inline(inline: &Inline, id: String, own: bool, cx: &App) -> AnyElement {
+fn render_inline(
+    inline: &Inline,
+    id: String,
+    own: bool,
+    text_color: Hsla,
+    cx: &App,
+) -> AnyElement {
     let mono = code_font(cx);
     let emoji_family = SharedString::from(theme::EMOJI_FONT_FAMILY);
     let keycaps = keycap_ranges(&inline.text);
@@ -1371,7 +1411,7 @@ fn render_inline(inline: &Inline, id: String, own: bool, cx: &App) -> AnyElement
             .collect();
         return div()
             .w_full()
-            .text_color(theme::text())
+            .text_color(text_color)
             .child(
                 FlowText::new(ElementId::Name(id.into()), inline.text.clone(), segments)
                     .links(inline.links())
@@ -1381,7 +1421,7 @@ fn render_inline(inline: &Inline, id: String, own: bool, cx: &App) -> AnyElement
     }
     div()
         .w_full()
-        .text_color(theme::text())
+        .text_color(text_color)
         .child(
             SelectableRichText::new(
                 ElementId::Name(id.into()),
@@ -1389,7 +1429,7 @@ fn render_inline(inline: &Inline, id: String, own: bool, cx: &App) -> AnyElement
                 hide_ranges(
                     split_highlights(highlights, &glyphs, inline.text.len()),
                     &glyphs,
-                    theme::text(),
+                    text_color,
                 ),
             )
             .right_to_left(inline.starts_rtl())
@@ -1486,20 +1526,16 @@ fn highlight_for(style: StyleFlags, own: bool) -> HighlightStyle {
             color: None,
         });
     }
-    let accent = if own {
-        theme::accent_soft()
-    } else {
-        theme::accent_text()
-    };
     if style.mention {
         highlight.font_weight = Some(FontWeight::BOLD);
-        highlight.color = Some(accent);
+        highlight.color = Some(theme::mention_color(own));
     }
     if style.link {
-        highlight.color = Some(accent);
+        let link = theme::link_color(own);
+        highlight.color = Some(link);
         highlight.underline = Some(UnderlineStyle {
             thickness: px(1.),
-            color: Some(accent),
+            color: Some(link),
             wavy: false,
         });
     }

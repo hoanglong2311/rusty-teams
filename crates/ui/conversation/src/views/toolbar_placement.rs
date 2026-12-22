@@ -121,6 +121,7 @@ impl Element for PlacedToolbar {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let bar_layout = self.bar.request_layout(window, cx);
         let mut style = Style::default();
+        style.display = Display::Flex;
         style.position = Position::Absolute;
         style.inset = Edges::all(px(0.).into());
         style.align_items = Some(AlignItems::FlexStart);

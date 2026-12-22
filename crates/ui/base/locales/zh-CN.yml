@@ -122,6 +122,8 @@ settings:
     language: 语言
     regional_format: 区域格式
     theme: 主题
+    app_icon: 应用图标
+    custom_theme: "自定义主题"
     appearance_and_sound: 外观和声音
     sound: 声音
     spellcheck: 拼写检查
@@ -302,6 +304,30 @@ settings:
   appearance:
     color_scheme: 配色方案
     color_scheme_detail: Rusty Teams 使用的颜色
+    app_icon: 应用图标
+    app_icon_detail: 自定义程序坞、托盘和窗口图标
+    app_icon_choose: 选择图片
+    app_icon_reset: 恢复默认
+    app_icon_wrong_type: "请选择 PNG、JPG、WebP、GIF、BMP 或 ICO 图片。"
+    app_icon_too_large: "图片过大（上限 10 MiB）。"
+    app_icon_unreadable: "无法读取该图片。"
+    custom_theme: "从图片创建自定义主题"
+    custom_theme_detail: "上传图片作为模糊背景并自动提取主题配色"
+    custom_theme_upload: "上传图片"
+    custom_theme_disable: "使用内置主题"
+    custom_theme_name: "主题名称"
+    custom_theme_save_name: "保存名称"
+    custom_theme_delete: "删除"
+    custom_theme_accent: "强调色"
+    custom_theme_accent_auto: "自动"
+    custom_theme_blur: "背景模糊"
+    custom_theme_opacity: "面板不透明度"
+    custom_theme_dim: "背景压暗"
+    custom_theme_reset: "恢复默认"
+    custom_theme_wrong_type: "请选择 PNG、JPG、WebP、GIF 或 BMP 图片。"
+    custom_theme_too_large: "图片过大（上限 20 MiB）。"
+    custom_theme_unreadable: "无法读取该图片。"
+    custom_theme_too_many: "最多可保存 20 个自定义主题。"
     color_scheme_detail_custom: "Rusty Teams 使用的颜色。也可在 %{path} 中添加自己的 .toml 文件"
     theme: 主题
     theme_detail: Teams 使用的主题
@@ -1596,6 +1622,11 @@ conversation:
     shared: 共享
     chat: 聊天
     recap: 概括
+  thread_pane:
+    title: 话题
+    close: 关闭话题
+    reply_count_one: "1 条回复"
+    reply_count_many: "%{count} 条回复"
   details:
     open_channel: 打开频道详细信息
     close_channel: 关闭频道详细信息
@@ -2202,6 +2233,9 @@ state:
   share_outlook: "共享到 Outlook"
   channel:
     notifications: "频道通知"
+    layout: "布局"
+    layout_posts: "帖子"
+    layout_threads: "话题"
     pin: "固定"
     unpin: "取消固定"
     show: "显示"
