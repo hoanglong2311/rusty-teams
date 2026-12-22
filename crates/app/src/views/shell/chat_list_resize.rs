@@ -33,7 +33,7 @@ fn handle(app: &Entity<AppState>, rail: f32, list_width: f32) -> AnyElement {
         .debug_selector(|| CHAT_LIST_HANDLE_TAG.into())
         .group(HANDLE)
         .absolute()
-        .top_0()
+        .top(px(ISLAND_GAP))
         .bottom(px(ISLAND_GAP))
         .left(px(rail + list_width))
         .w(px(ISLAND_GAP))

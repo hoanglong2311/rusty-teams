@@ -55,16 +55,22 @@ impl ConversationView {
         self.toolbar_suppressed = None;
         self.context_menu = None;
         self.right_press.clear();
+        self.side_thread = None;
         self.agent_layouts.clear();
         self.agent_runs.borrow_mut().clear();
         self.reaction_proposals.borrow_mut().clear();
         let title = selection_title(&self.app.read(cx).sidebar, &selection);
-        let mode = match selection {
+        let mode = match &selection {
             Selection::Chat(_) => ViewMode::Flat,
-            Selection::Channel(_) => self
-                .pinned_thread
-                .clone()
-                .map_or(ViewMode::ThreadList, ViewMode::Thread),
+            Selection::Channel(channel_id) => match self.pinned_thread.clone() {
+                Some(root) => ViewMode::Thread(root),
+                None => match self.app.read(cx).channel_view_layout(channel_id) {
+                    crate::chat_settings_actions::ChannelViewLayout::Threads => {
+                        ViewMode::ChannelStream
+                    }
+                    crate::chat_settings_actions::ChannelViewLayout::Posts => ViewMode::ThreadList,
+                },
+            },
         };
         let first_unread = self.first_unread_id(&selection, cx);
         let posts_new_after = self.channel_read_until(&selection, cx);
@@ -138,6 +144,7 @@ impl ConversationView {
             self.stop_typing(cx);
             self.draft_active = true;
             self.current = None;
+            self.side_thread = None;
             self.clear_pending();
             self.notice = None;
             self.draft_created = None;
@@ -411,7 +418,7 @@ impl ConversationView {
             // A superseded post load must not move us back to the root on completion.
             self.loading_post = None;
             self.pane = ChannelPane::Posts;
-            self.enter_feed_mode();
+            self.enter_feed_mode(cx);
             self.stop_typing(cx);
             self.enter_thread_mode(row_key.clone(), cx);
         }
@@ -469,7 +476,7 @@ impl ConversationView {
     }
     pub(super) fn show_loading_post(&mut self, message_id: String, cx: &mut Context<Self>) {
         self.pane = ChannelPane::Posts;
-        self.enter_feed_mode();
+        self.enter_feed_mode(cx);
         self.stop_typing(cx);
         self.enter_thread_mode(message_id.clone(), cx);
         self.loading_post = Some(message_id);
@@ -786,7 +793,7 @@ impl ConversationView {
         };
         let thread_root = match &current.mode {
             ViewMode::Thread(root_id) => Some(root_id.clone()),
-            ViewMode::Flat | ViewMode::ThreadList => None,
+            ViewMode::Flat | ViewMode::ThreadList | ViewMode::ChannelStream => None,
         };
         Some(RebuildPlan {
             conversation_id: current.selection.conversation_id().to_owned(),
@@ -812,12 +819,22 @@ impl ConversationView {
     }
     pub(super) fn complete_context(&self, records: &[MessageRecord], cx: &App) -> RowContext {
         let mut context = self.row_context(cx);
+        let unnamed_senders = records
+            .iter()
+            .filter(|record| {
+                record
+                    .sender_name
+                    .as_deref()
+                    .is_none_or(|name| name.trim().is_empty())
+            })
+            .filter_map(|record| record.sender_id.clone());
         let unnamed_ids: Vec<String> = records
             .iter()
             .flat_map(teams_core::reactions)
             .filter(|reaction| reaction.user_name.is_none())
             .filter_map(|reaction| reaction.user_id)
             .chain(forward_sender_ids(records))
+            .chain(unnamed_senders)
             .filter(|user_id| !context.names.contains_key(user_id))
             .collect();
         for (user_id, name) in resolve_names(self.app.read(cx), &unnamed_ids) {

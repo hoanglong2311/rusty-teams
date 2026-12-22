@@ -1602,6 +1602,11 @@ conversation:
     shared: Paylaşılanlar
     chat: Sohbet
     recap: Özet
+  thread_pane:
+    title: Konu
+    close: Konuyu kapat
+    reply_count_one: "1 yanıt"
+    reply_count_many: "%{count} yanıt"
   details:
     open_channel: Kanal ayrıntılarını aç
     close_channel: Kanal ayrıntılarını kapat
@@ -1844,6 +1849,7 @@ composer:
   mention:
     bot: Bot
     channel: Kanal
+    bot: "Bot"
     tag: Etiket
     team: Ekip
   plus:
@@ -2199,6 +2205,9 @@ state:
   share_outlook: Outlook'ta paylaş
   channel:
     notifications: Kanal bildirimleri
+    layout: "Düzen"
+    layout_posts: "Gönderiler"
+    layout_threads: "Konular"
     pin: Sabitle
     unpin: Sabitlemeyi kaldır
     show: Göster

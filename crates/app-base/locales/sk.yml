@@ -1602,6 +1602,11 @@ conversation:
     shared: Zdieľané
     chat: Chat
     recap: Súhrn
+  thread_pane:
+    title: Vlákno
+    close: Zavrieť vlákno
+    reply_count_one: "1 odpoveď"
+    reply_count_many: "%{count} odpovedí"
   details:
     open_channel: Otvoriť podrobnosti kanála
     close_channel: Zavrieť podrobnosti kanála
@@ -1844,6 +1849,7 @@ composer:
   mention:
     bot: "Bot"
     channel: "Kanál"
+    bot: "Bot"
     tag: "Značka"
     team: "Tím"
   plus:
@@ -2199,6 +2205,9 @@ state:
   share_outlook: "Zdieľať do Outlooku"
   channel:
     notifications: "Upozornenia kanála"
+    layout: "Rozloženie"
+    layout_posts: "Príspevky"
+    layout_threads: "Vlákna"
     pin: "Pripnúť"
     unpin: "Odopnúť"
     show: "Zobraziť"

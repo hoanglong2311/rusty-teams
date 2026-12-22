@@ -1602,6 +1602,11 @@ conversation:
     shared: Udostępnione
     chat: Czat
     recap: Podsumowanie
+  thread_pane:
+    title: Wątek
+    close: Zamknij wątek
+    reply_count_one: "1 odpowiedź"
+    reply_count_many: "%{count} odpowiedzi"
   details:
     open_channel: Otwórz szczegóły kanału
     close_channel: Zamknij szczegóły kanału
@@ -1844,6 +1849,7 @@ composer:
   mention:
     bot: "Bot"
     channel: "Kanał"
+    bot: "Bot"
     tag: "Tag"
     team: "Zespół"
   plus:
@@ -2199,6 +2205,9 @@ state:
   share_outlook: "Udostępnij w programie Outlook"
   channel:
     notifications: "Powiadomienia kanału"
+    layout: "Układ"
+    layout_posts: "Wpisy"
+    layout_threads: "Wątki"
     pin: "Przypnij"
     unpin: "Odepnij"
     show: "Pokaż"

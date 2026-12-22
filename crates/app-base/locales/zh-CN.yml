@@ -1602,6 +1602,11 @@ conversation:
     shared: 共享
     chat: 聊天
     recap: 概括
+  thread_pane:
+    title: 话题
+    close: 关闭话题
+    reply_count_one: "1 条回复"
+    reply_count_many: "%{count} 条回复"
   details:
     open_channel: 打开频道详细信息
     close_channel: 关闭频道详细信息
@@ -1844,6 +1849,7 @@ composer:
   mention:
     bot: "机器人"
     channel: "频道"
+    bot: "机器人"
     tag: "标记"
     team: "团队"
   plus:
@@ -2199,6 +2205,9 @@ state:
   share_outlook: "共享到 Outlook"
   channel:
     notifications: "频道通知"
+    layout: "布局"
+    layout_posts: "帖子"
+    layout_threads: "话题"
     pin: "固定"
     unpin: "取消固定"
     show: "显示"

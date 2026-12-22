@@ -93,6 +93,7 @@ pub fn pending_row(
         forwarded: false,
         translation: None,
         call: None,
+        thread_reply_count: 0,
     }
 }
 

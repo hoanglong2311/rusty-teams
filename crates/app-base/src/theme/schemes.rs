@@ -63,6 +63,10 @@ pub struct Palette {
     pub reaction_on_own: u32,
     pub mention_background: u32,
     pub mention_background_own: u32,
+    /// Optional explicit mention text color (`None` = inherit `accent_text` / `accent_soft`).
+    pub mention_text: Option<u32>,
+    /// Optional explicit link text color (`None` = inherit `accent_text` / `accent_soft`).
+    pub link_text: Option<u32>,
     pub own_meta: u32,
     pub own_read: u32,
     pub drop_background: u32,
@@ -149,6 +153,8 @@ pub(super) const DARK_BASE: Palette = Palette {
     reaction_on_own: 0,
     mention_background: 0,
     mention_background_own: 0,
+    mention_text: None,
+    link_text: None,
     own_meta: 0,
     own_read: 0,
     drop_background: 0,
@@ -688,9 +694,7 @@ pub fn set_custom_palettes(palettes: Option<(Palette, Palette)>) {
 }
 
 pub fn has_custom_palette() -> bool {
-    CUSTOM_PALETTES
-        .read()
-        .is_ok_and(|guard| guard.is_some())
+    CUSTOM_PALETTES.read().is_ok_and(|guard| guard.is_some())
 }
 
 pub fn set_surface_opacity(opacity: f32) {

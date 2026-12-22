@@ -14,8 +14,7 @@ pub use schemes::{
     ColorScheme, FROST_NAVY, HIGH_CONTRAST, Palette, RUSTY_TEAMS, SCHEMES, Shade, activate_scheme,
     active_palette as palette, active_scheme as scheme, active_shade as shade, default_scheme,
     has_custom_palette, palettes, scheme_by_id, schemes, set_active_scheme, set_active_shade,
-    set_custom_palettes, set_surface_opacity, set_thread_scheme, set_thread_shade,
-    surface_opacity,
+    set_custom_palettes, set_surface_opacity, set_thread_scheme, set_thread_shade, surface_opacity,
 };
 
 const FONT_FAMILY: &str = "Google Sans Flex";
@@ -374,7 +373,29 @@ pub fn own_read() -> Hsla {
 }
 
 pub fn mention_text() -> Hsla {
-    color(palette().accent_soft)
+    let p = palette();
+    match p.mention_text {
+        Some(hex) => color(hex),
+        None => color(p.accent_soft),
+    }
+}
+
+pub fn mention_color(own: bool) -> Hsla {
+    let p = palette();
+    match p.mention_text {
+        Some(hex) => color(hex),
+        None if own => accent_soft(),
+        None => accent_text(),
+    }
+}
+
+pub fn link_color(own: bool) -> Hsla {
+    let p = palette();
+    match p.link_text {
+        Some(hex) => color(hex),
+        None if own => accent_soft(),
+        None => accent_text(),
+    }
 }
 
 pub fn drop_background() -> Hsla {

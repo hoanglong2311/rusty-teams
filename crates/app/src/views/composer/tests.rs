@@ -1786,10 +1786,10 @@ two https://c.d"
     #[gpui_kit::test]
     fn a_smiley_taken_back_with_undo_is_sent_as_typed(cx: &mut TestAppContext) {
         let mut typist = typist(cx);
-        typist.type_text("ok :) ");
+        typist.type_text("ok :)");
         assert!(typist.value().contains('🙂'));
         typist.press("secondary-z");
-        assert_eq!(typist.value(), "ok :) ");
+        assert_eq!(typist.value(), "ok :)");
         assert_eq!(typist.outgoing().text(), "ok :)");
     }
 

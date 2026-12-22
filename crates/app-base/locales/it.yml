@@ -1602,6 +1602,11 @@ conversation:
     shared: Condiviso
     chat: Chat
     recap: Riepilogo
+  thread_pane:
+    title: Thread
+    close: Chiudi thread
+    reply_count_one: "1 risposta"
+    reply_count_many: "%{count} risposte"
   details:
     open_channel: Apri i dettagli del canale
     close_channel: Chiudi i dettagli del canale
@@ -1844,6 +1849,7 @@ composer:
   mention:
     bot: Bot
     channel: Canale
+    bot: "Bot"
     tag: Tag
     team: Team
   plus:
@@ -2199,6 +2205,9 @@ state:
   share_outlook: Condividi in Outlook
   channel:
     notifications: Notifiche del canale
+    layout: "Layout"
+    layout_posts: "Post"
+    layout_threads: "Thread"
     pin: Fissa
     unpin: Non fissare più
     show: Mostra

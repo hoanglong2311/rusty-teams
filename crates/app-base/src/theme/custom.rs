@@ -236,6 +236,9 @@ pub struct ThemeSpec {
     pub background: u32,
     pub foreground: u32,
     pub accent: Option<u32>,
+    pub mention: Option<u32>,
+    pub link: Option<u32>,
+    pub selected: Option<u32>,
     pub danger: Option<u32>,
     pub success: Option<u32>,
     pub warning: Option<u32>,
@@ -264,6 +267,9 @@ impl ThemeSpec {
             background,
             foreground,
             accent: color("accent"),
+            mention: color("mention"),
+            link: color("link"),
+            selected: color("selected"),
             danger: color("danger"),
             success: color("success"),
             warning: color("warning"),
@@ -296,11 +302,13 @@ impl ThemeSpec {
             mix(background, WHITE, 0.4)
         };
         let row_hover = toward_text(pick(0.05, 0.04));
-        let surface_raised = if dark {
-            toward_text(0.08)
-        } else {
-            mix(background, WHITE, 0.6)
-        };
+        let surface_raised = self.selected.unwrap_or_else(|| {
+            if dark {
+                toward_text(0.08)
+            } else {
+                mix(background, WHITE, 0.6)
+            }
+        });
         let popup = if dark {
             toward_text(0.12)
         } else {
@@ -337,7 +345,25 @@ impl ThemeSpec {
         let red = self
             .danger
             .unwrap_or(if dark { 0xef4444 } else { 0xc81e1e });
-        let mention_background = tint(pick(0.2, 0.12));
+        let link_text = self.link.map(|c| readable(c, 4.5));
+        let mention_background = match self.mention {
+            Some(c) => mix(background, c, pick(0.2, 0.14)),
+            None => tint(pick(0.2, 0.12)),
+        };
+        let mention_background_own = match self.mention {
+            Some(c) => mix(background, c, pick(0.32, 0.22)),
+            None => tint(pick(0.32, 0.24)),
+        };
+        let mention_grounds = [
+            background,
+            surface_raised,
+            bubble_own,
+            mention_background,
+            mention_background_own,
+        ];
+        let mention_text = self
+            .mention
+            .map(|c| ensure_contrast(c, &mention_grounds, extreme, 3.));
         let on_accent = if contrast(WHITE, accent) >= contrast(BLACK, accent) {
             WHITE
         } else {
@@ -372,7 +398,9 @@ impl ThemeSpec {
             bubble_other,
             reaction_on_own: tint(pick(0.4, 0.28)),
             mention_background,
-            mention_background_own: tint(pick(0.32, 0.24)),
+            mention_background_own,
+            mention_text,
+            link_text,
             own_meta: ensure_contrast(mix(text, accent, 0.3), &[bubble_own], extreme, 3.),
             own_read: accent_text,
             drop_background: alpha(accent, 0x14),
@@ -391,6 +419,26 @@ impl ThemeSpec {
                 .unwrap_or(if dark { 0xfbbf24 } else { 0xc27c0e }),
             close_button_hover: 0xc42b1c,
             close_button_pressed: 0xb5271a,
+            code_surface: if dark {
+                base.code_surface
+            } else {
+                alpha(WHITE, 0xb8)
+            },
+            inline_code_fill: if dark {
+                base.inline_code_fill
+            } else {
+                alpha(WHITE, 0xb8)
+            },
+            inline_code_fill_own: if dark {
+                base.inline_code_fill_own
+            } else {
+                alpha(WHITE, 0xd4)
+            },
+            inline_code_border: if dark {
+                base.inline_code_border
+            } else {
+                alpha(text, 0x38)
+            },
             ..base
         }
     }

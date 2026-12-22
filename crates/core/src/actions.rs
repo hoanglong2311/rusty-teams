@@ -975,6 +975,31 @@ impl<R: Remote> SyncEngine<R> {
         if !in_chat && (!extras.images.is_empty() || !extras.files.is_empty()) {
             return Ok(None);
         }
+        let resolved_quoted;
+        let quoted = if quoted
+            .sender_name
+            .as_deref()
+            .is_none_or(|name| name.trim().is_empty())
+        {
+            let resolved_name = quoted
+                .sender_id
+                .as_ref()
+                .and_then(|sender_id| {
+                    self.store
+                        .display_names(std::slice::from_ref(sender_id))
+                        .ok()
+                        .and_then(|mut names| names.remove(sender_id))
+                })
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| "Unknown".to_owned());
+            resolved_quoted = MessageRecord {
+                sender_name: Some(resolved_name),
+                ..quoted.clone()
+            };
+            &resolved_quoted
+        } else {
+            quoted
+        };
         let Some(quote) = teams_quote(quoted) else {
             return Ok(None);
         };

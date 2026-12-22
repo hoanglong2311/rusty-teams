@@ -35,6 +35,7 @@ impl ConversationView {
             return;
         };
         self.channel_details_open = false;
+        self.side_thread = None;
         self.close_copilot();
         if let Some(panel) = &self.find_panel {
             panel.update(cx, |panel, cx| panel.focus(window, cx));
@@ -273,6 +274,7 @@ impl ConversationView {
         let channel_note = match current.mode {
             ViewMode::Flat => None,
             ViewMode::ThreadList => Some(tr("conversation.tab.posts")),
+            ViewMode::ChannelStream => Some(tr("state.channel.layout_threads")),
             ViewMode::Thread(_) => Some(tr("conversation.header.conversation")),
         };
         if let Some(note) = channel_note {

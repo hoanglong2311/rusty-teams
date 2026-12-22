@@ -94,8 +94,9 @@ use crate::image_view_gallery::{
 use crate::notice::short_error;
 use crate::read_state::ReadTrigger;
 use crate::rows::{
-    Delivery, LocalImage, MessageRow, PendingReactions, Row, RowContext, StartInfo, flat_rows,
-    message_text, placeholder_rows, thread_list_rows, thread_rows,
+    Delivery, LocalImage, MessageRow, PendingReactions, Row, RowContext, StartInfo,
+    channel_thread_stream_rows, flat_rows, message_text, placeholder_rows, thread_list_rows,
+    thread_rows,
 };
 use crate::runtime;
 use crate::scheduled_rows::SCHEDULED_KEY_PREFIX;
@@ -194,6 +195,7 @@ impl PointerOn {
 enum ViewMode {
     Flat,
     ThreadList,
+    ChannelStream,
     Thread(String),
 }
 
@@ -331,6 +333,7 @@ pub struct ConversationView {
     loading_post: Option<String>,
     pin_index: usize,
     channel_details_open: bool,
+    side_thread: Option<(String, Entity<ConversationView>)>,
     copilot: copilot::CopilotPane,
     pinned_posts_expanded: bool,
     details_people_expanded: bool,
@@ -461,6 +464,10 @@ fn build_rows(plan: &RebuildPlan, loaded: &LoadedRecords, context: &RowContext) 
             thread_list_rows(records, context, has_older, plan.channel_post_order),
             has_older,
         ),
+        ViewMode::ChannelStream => (
+            channel_thread_stream_rows(records, context, has_older),
+            has_older,
+        ),
         ViewMode::Thread(root_id) => (thread_rows(records, root_id, context), false),
     };
     BuiltRows {
@@ -520,6 +527,7 @@ fn shown_in_view(mode: &ViewMode, record: &store::OutboxRecord) -> bool {
     match mode {
         ViewMode::Flat => record.target == OutboxTarget::Flat,
         ViewMode::ThreadList => matches!(record.target, OutboxTarget::Post | OutboxTarget::Thread),
+        ViewMode::ChannelStream => record.target == OutboxTarget::Post,
         ViewMode::Thread(root_id) => {
             record.target == OutboxTarget::Thread
                 && record.thread_root_id.as_deref() == Some(root_id.as_str())
@@ -1006,6 +1014,7 @@ impl ConversationView {
             loading_post: None,
             pin_index: 0,
             channel_details_open: false,
+            side_thread: None,
             copilot: copilot::CopilotPane::default(),
             pinned_posts_expanded: false,
             details_people_expanded: false,
@@ -1128,6 +1137,7 @@ impl ConversationView {
                     Some(selection) => self.open(selection, window, cx),
                     None => {
                         self.current = None;
+                        self.side_thread = None;
                         self.rebuild(true, cx);
                     }
                 }
@@ -1197,7 +1207,35 @@ impl ConversationView {
                 if order_changed {
                     self.feed_stash = None;
                 }
-                self.rebuild(order_changed && self.in_feed(), cx);
+                let mut layout_changed = false;
+                if self.pinned_thread.is_none()
+                    && let Some(Selection::Channel(channel_id)) = self
+                        .current
+                        .as_ref()
+                        .map(|current| current.selection.clone())
+                {
+                    let desired = match self.app.read(cx).channel_view_layout(&channel_id) {
+                        crate::chat_settings_actions::ChannelViewLayout::Threads => {
+                            ViewMode::ChannelStream
+                        }
+                        crate::chat_settings_actions::ChannelViewLayout::Posts => {
+                            ViewMode::ThreadList
+                        }
+                    };
+                    if let Some(current) = self.current.as_mut()
+                        && matches!(current.mode, ViewMode::ThreadList | ViewMode::ChannelStream)
+                        && current.mode != desired
+                    {
+                        current.mode = desired;
+                        layout_changed = true;
+                    }
+                    if layout_changed {
+                        self.side_thread = None;
+                        self.feed_stash = None;
+                        self.close_new_post(cx);
+                    }
+                }
+                self.rebuild(layout_changed || order_changed && self.in_feed(), cx);
             }
             AppEvent::Pins(conversation_id) => self.on_pins_changed(conversation_id, cx),
             AppEvent::Typing => cx.notify(),
@@ -1987,7 +2025,69 @@ impl Render for ConversationView {
                             env.request_author_presence(message, cx);
                         }
                         let state = env.app.read(cx);
-                        render_message_row(message, index, actions, &state.directory, cx)
+                        let rendered =
+                            render_message_row(message, index, actions, &state.directory, cx);
+                        if message.thread_reply_count > 0 {
+                            let count = message.thread_reply_count;
+                            let label = if count == 1 {
+                                tr("conversation.thread_pane.reply_count_one")
+                            } else {
+                                tr_with(
+                                    "conversation.thread_pane.reply_count_many",
+                                    &[("count", &count.to_string())],
+                                )
+                            };
+                            let view = env.view.clone();
+                            let root_id = message.key.clone();
+                            let right_aligned =
+                                message.own && !crate::views::xmas::flat_layout(cx);
+                            v_flex()
+                                .w_full()
+                                .child(rendered)
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .mb(px(4.))
+                                        .when(right_aligned, |row| row.justify_end().pr(px(20.)))
+                                        .when(!right_aligned, |row| row.pl(px(56.)))
+                                        .child(
+                                            h_flex()
+                                                .id(SharedString::from(format!(
+                                                    "thread-replies-{}",
+                                                    message.key
+                                                )))
+                                                .px(px(8.))
+                                                .py(px(3.))
+                                                .gap(px(5.))
+                                                .items_center()
+                                                .rounded(px(6.))
+                                                .cursor_pointer()
+                                                .text_size(px(12.5))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(theme::accent_text())
+                                                .hover(|bar| bar.bg(theme::row_hover()))
+                                                .on_click(move |_, window, cx| {
+                                                    view.update(cx, |this, cx| {
+                                                        this.open_side_thread(
+                                                            root_id.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    })
+                                                    .ok();
+                                                })
+                                                .child(icon(
+                                                    IconName::Reply,
+                                                    13.,
+                                                    theme::accent_text(),
+                                                ))
+                                                .child(label),
+                                        ),
+                                )
+                                .into_any_element()
+                        } else {
+                            rendered
+                        }
                     }
                     Some(Row::Post(post)) => {
                         let actions = env.post_actions(post, window, cx);
@@ -2187,6 +2287,7 @@ impl Render for ConversationView {
             scroller.into_any_element()
         };
         let channel_details = self.render_channel_details(cx);
+        let side_thread = self.render_side_thread(cx);
         let copilot_island = self.render_copilot(cx);
         let find_panel = self.find_panel.clone().filter(|_| !drafting);
         let find_overlays =
@@ -2268,6 +2369,7 @@ impl Render for ConversationView {
                     .w_full()
                     .items_stretch()
                     .child(content)
+                    .children(side_thread)
                     .children(channel_details)
                     .children(find_panel.map(|panel| {
                         div()
@@ -2293,6 +2395,8 @@ impl Render for ConversationView {
                         this.draft.update(cx, |draft, cx| draft.escape(cx));
                     }
                 } else if this.cancel_forward_selection(cx) {
+                } else if this.side_thread.is_some() {
+                    this.close_side_thread(cx);
                 } else if !this.on_escape(window, cx) && !this.drop_reply_on_escape(window, cx) {
                     cx.propagate();
                 }

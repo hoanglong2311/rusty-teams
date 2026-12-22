@@ -66,6 +66,11 @@ fn smiley_ending_at(text: &str, end: usize) -> Option<(Range<usize>, &'static st
     })
 }
 
+/// `:)|` -> range of `:)` and its emoji, converted immediately as the smiley completes.
+pub fn smiley_at_cursor(text: &str, cursor: usize) -> Option<(Range<usize>, &'static str)> {
+    smiley_ending_at(text, cursor)
+}
+
 /// `:) |` -> range of `:)` and its emoji.
 pub fn smiley_before_space(text: &str, cursor: usize) -> Option<(Range<usize>, &'static str)> {
     let end = cursor.checked_sub(1)?;
@@ -156,5 +161,14 @@ mod tests {
         assert_eq!(trailing_smiley("Danke ;)"), Some((6..8, "😉")));
         assert_eq!(trailing_smiley("Danke ;) "), Some((6..8, "😉")));
         assert_eq!(trailing_smiley("a:D/b"), None);
+    }
+
+    #[test]
+    fn smiley_at_cursor_converts_immediately_at_word_start() {
+        assert_eq!(super::smiley_at_cursor("Hi :)", 5), Some((3..5, "🙂")));
+        assert_eq!(super::smiley_at_cursor(":D", 2), Some((0..2, "😄")));
+        assert_eq!(super::smiley_at_cursor("love <3", 7), Some((5..7, "❤️")));
+        assert_eq!(super::smiley_at_cursor("(Hinweis:)", 10), None);
+        assert_eq!(super::smiley_at_cursor("a:D", 3), None);
     }
 }
