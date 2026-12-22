@@ -144,6 +144,7 @@ impl ConversationView {
             self.stop_typing(cx);
             self.draft_active = true;
             self.current = None;
+            self.side_thread = None;
             self.clear_pending();
             self.notice = None;
             self.draft_created = None;
@@ -417,7 +418,7 @@ impl ConversationView {
             // A superseded post load must not move us back to the root on completion.
             self.loading_post = None;
             self.pane = ChannelPane::Posts;
-            self.enter_feed_mode();
+            self.enter_feed_mode(cx);
             self.stop_typing(cx);
             self.enter_thread_mode(row_key.clone(), cx);
         }
@@ -475,7 +476,7 @@ impl ConversationView {
     }
     pub(super) fn show_loading_post(&mut self, message_id: String, cx: &mut Context<Self>) {
         self.pane = ChannelPane::Posts;
-        self.enter_feed_mode();
+        self.enter_feed_mode(cx);
         self.stop_typing(cx);
         self.enter_thread_mode(message_id.clone(), cx);
         self.loading_post = Some(message_id);

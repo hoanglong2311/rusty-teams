@@ -168,7 +168,8 @@ impl ConversationView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.channel_id().filter(|_| self.in_feed())?;
+        self.channel_id()
+            .filter(|_| self.in_feed() || self.in_channel_stream())?;
         let title = self
             .current
             .as_ref()
@@ -251,6 +252,7 @@ impl ConversationView {
             return;
         }
         self.pane = pane;
+        self.side_thread = None;
         self.shared.selected.clear();
         if pane == ChannelPane::Shared {
             self.refresh_shared_items(cx);

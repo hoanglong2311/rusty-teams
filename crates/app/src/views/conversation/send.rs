@@ -101,6 +101,7 @@ impl ConversationView {
                     .display_names(std::slice::from_ref(sender_id))
                     .ok()
                     .and_then(|mut names| names.remove(sender_id))
+                    .filter(|name| !name.trim().is_empty())
             })
             .unwrap_or_else(|| crate::i18n::tr("common.unknown"));
         let preview = ReplyPreview {

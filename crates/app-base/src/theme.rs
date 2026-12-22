@@ -374,32 +374,27 @@ pub fn own_read() -> Hsla {
 
 pub fn mention_text() -> Hsla {
     let p = palette();
-    if p.mention_text != 0 {
-        color(p.mention_text)
-    } else {
-        color(p.accent_soft)
+    match p.mention_text {
+        Some(hex) => color(hex),
+        None => color(p.accent_soft),
     }
 }
 
 pub fn mention_color(own: bool) -> Hsla {
     let p = palette();
-    if p.mention_text != 0 {
-        color(p.mention_text)
-    } else if own {
-        accent_soft()
-    } else {
-        accent_text()
+    match p.mention_text {
+        Some(hex) => color(hex),
+        None if own => accent_soft(),
+        None => accent_text(),
     }
 }
 
 pub fn link_color(own: bool) -> Hsla {
     let p = palette();
-    if p.link_text != 0 {
-        color(p.link_text)
-    } else if own {
-        accent_soft()
-    } else {
-        accent_text()
+    match p.link_text {
+        Some(hex) => color(hex),
+        None if own => accent_soft(),
+        None => accent_text(),
     }
 }
 

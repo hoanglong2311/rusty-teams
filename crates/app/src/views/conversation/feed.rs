@@ -71,9 +71,6 @@ impl ConversationView {
         else {
             return;
         };
-        self.channel_details_open = false;
-        self.find_panel = None;
-        self.find_subscription = None;
         if self
             .side_thread
             .as_ref()
@@ -81,6 +78,10 @@ impl ConversationView {
         {
             return;
         }
+        self.channel_details_open = false;
+        self.find_panel = None;
+        self.find_subscription = None;
+        self.close_copilot();
         let app = self.app.clone();
         let pane = cx.new(|cx| {
             ConversationView::build(
@@ -102,6 +103,13 @@ impl ConversationView {
     }
 
     pub(super) fn render_side_thread(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.draft_active
+            || !self.in_channel_stream()
+            || self.shared_active()
+            || self.recap_active()
+        {
+            return None;
+        }
         let (_, pane) = self.side_thread.as_ref()?;
         Some(
             v_flex()
@@ -525,11 +533,20 @@ impl ConversationView {
         self.reply_root = None;
     }
 
-    pub(super) fn enter_feed_mode(&mut self) -> bool {
+    pub(super) fn enter_feed_mode(&mut self, cx: &App) -> bool {
         let Some(current) = self.current.as_mut() else {
             return false;
         };
-        current.mode = ViewMode::ThreadList;
+        self.side_thread = None;
+        let mode = match &current.selection {
+            Selection::Channel(channel_id) => match self.app.read(cx).channel_view_layout(channel_id)
+            {
+                crate::chat_settings_actions::ChannelViewLayout::Threads => ViewMode::ChannelStream,
+                crate::chat_settings_actions::ChannelViewLayout::Posts => ViewMode::ThreadList,
+            },
+            Selection::Chat(_) => ViewMode::Flat,
+        };
+        current.mode = mode;
         current.pending_reply_jump = None;
         match self.feed_stash.take() {
             Some(stash) => {
@@ -587,7 +604,7 @@ impl ConversationView {
 
     pub(super) fn back_to_threads(&mut self, cx: &mut Context<Self>) {
         self.stop_typing(cx);
-        let restored = self.enter_feed_mode();
+        let restored = self.enter_feed_mode(cx);
         self.reload_pending(cx);
         self.rebuild(!restored, cx);
     }

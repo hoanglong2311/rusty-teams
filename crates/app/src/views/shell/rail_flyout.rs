@@ -55,7 +55,7 @@ impl AppShell {
             .debug_selector(|| RAIL_FLYOUT_TAG.into())
             .occlude()
             .absolute()
-            .top_0()
+            .top(px(ISLAND_GAP))
             .left(px(ISLAND_GAP))
             .bottom(px(ISLAND_GAP))
             .w(px(RAIL_WIDTH))

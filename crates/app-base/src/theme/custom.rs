@@ -345,8 +345,7 @@ impl ThemeSpec {
         let red = self
             .danger
             .unwrap_or(if dark { 0xef4444 } else { 0xc81e1e });
-        let mention_text = self.mention.map(|c| readable(c, 3.)).unwrap_or(0);
-        let link_text = self.link.map(|c| readable(c, 4.5)).unwrap_or(0);
+        let link_text = self.link.map(|c| readable(c, 4.5));
         let mention_background = match self.mention {
             Some(c) => mix(background, c, pick(0.2, 0.14)),
             None => tint(pick(0.2, 0.12)),
@@ -355,6 +354,16 @@ impl ThemeSpec {
             Some(c) => mix(background, c, pick(0.32, 0.22)),
             None => tint(pick(0.32, 0.24)),
         };
+        let mention_grounds = [
+            background,
+            surface_raised,
+            bubble_own,
+            mention_background,
+            mention_background_own,
+        ];
+        let mention_text = self
+            .mention
+            .map(|c| ensure_contrast(c, &mention_grounds, extreme, 3.));
         let on_accent = if contrast(WHITE, accent) >= contrast(BLACK, accent) {
             WHITE
         } else {

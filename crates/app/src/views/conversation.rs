@@ -1137,6 +1137,7 @@ impl ConversationView {
                     Some(selection) => self.open(selection, window, cx),
                     None => {
                         self.current = None;
+                        self.side_thread = None;
                         self.rebuild(true, cx);
                     }
                 }
@@ -2038,7 +2039,8 @@ impl Render for ConversationView {
                             };
                             let view = env.view.clone();
                             let root_id = message.key.clone();
-                            let own = message.own;
+                            let right_aligned =
+                                message.own && !crate::views::xmas::flat_layout(cx);
                             v_flex()
                                 .w_full()
                                 .child(rendered)
@@ -2046,8 +2048,8 @@ impl Render for ConversationView {
                                     h_flex()
                                         .w_full()
                                         .mb(px(4.))
-                                        .when(own, |row| row.justify_end().pr(px(16.)))
-                                        .when(!own, |row| row.pl(px(52.)))
+                                        .when(right_aligned, |row| row.justify_end().pr(px(20.)))
+                                        .when(!right_aligned, |row| row.pl(px(56.)))
                                         .child(
                                             h_flex()
                                                 .id(SharedString::from(format!(
