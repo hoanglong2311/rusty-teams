@@ -687,6 +687,64 @@ fn indexed_at_mentions_parse_in_text_fact_and_rich_text() {
     );
 }
 
+/// Workflows cards arrive with each `<at>` rewritten to the chat service's mention span.
+#[test]
+fn chat_service_span_mentions_parse_and_resolve() {
+    let span = |id: u8, name: &str| {
+        format!(
+            "<span contenteditable=\"false\" itemscope=\"\" itemtype=\"http://schema.skype.com/Mention\" itemid=\"{id}\">{name}</span>"
+        )
+    };
+    let mut card = parse(json!({"body": [
+        {"type": "TextBlock", "text": format!("By {}!", span(0, "ada@example.test"))},
+        {"type": "FactSet", "facts": [{"title": "Reporter", "value": span(1, "bob@example.test")}]},
+        {"type": "RichTextBlock", "inlines": [{"type": "TextRun", "text": span(1, "bob@example.test")}]},
+        {"type": "TextBlock", "text": "<span class=\"x\">plain</span>"}
+    ]}));
+    card.resolve_mentions(&[MentionInfo {
+        user_id: Some("u-1".into()),
+        name: "Ada Example".into(),
+        id: Some(0),
+        target_id: Some("u-1".into()),
+        group: false,
+        group_kind: None,
+    }]);
+
+    let bob = Span::Mention {
+        name: "bob@example.test".into(),
+        id: Some("1".into()),
+    };
+    let CardElement::Text(text) = &card.items[0].element else {
+        panic!("text")
+    };
+    assert_eq!(
+        text.spans,
+        vec![
+            Span::Text("By ".into()),
+            Span::Mention {
+                name: "Ada Example".into(),
+                id: Some(format!("{PROFILE_LINK_PREFIX}u-1")),
+            },
+            Span::Text("!".into()),
+        ]
+    );
+    let CardElement::Facts(facts) = &card.items[1].element else {
+        panic!("facts")
+    };
+    assert_eq!(facts[0].value, vec![bob.clone()]);
+    let CardElement::Text(rich) = &card.items[2].element else {
+        panic!("rich")
+    };
+    assert_eq!(rich.spans, vec![bob]);
+    let CardElement::Text(other) = &card.items[3].element else {
+        panic!("other")
+    };
+    assert_eq!(
+        other.spans,
+        vec![Span::Text("<span class=\"x\">plain</span>".into())]
+    );
+}
+
 #[test]
 fn resolve_mentions_replaces_names_and_links_profiles_including_nested_cards() {
     let mut card = parse(json!({

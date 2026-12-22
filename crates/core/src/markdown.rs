@@ -1,6 +1,7 @@
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Captures, Regex};
 
 use crate::italic::italicize;
 use crate::spans::Span;
@@ -12,6 +13,15 @@ static BOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*([^*\n]+)\*\*")
 
 static MENTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<at(?:\s+([^>]*))?>([^<>\n]{1,100})</at>").unwrap());
+/// A mention as the chat service rewrites it inside a card: a `<span>` with the Mention item type.
+static SPAN_MENTION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?i)<span\s([^<>]*\bitemtype\s*=\s*["']https?://schema\.skype\.com/Mention["'][^<>]*)>([^<>\n]{1,100})</span>"#,
+    )
+    .unwrap()
+});
+static SPAN_MENTION_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)\bitemid\s*=\s*["']([^"'<>]+)["']"#).unwrap());
 static MENTION_ID_ATTR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\bid\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)'|([^\s"'=<>`]+))"#).unwrap()
 });
@@ -121,7 +131,19 @@ fn extract_mention_id(attrs: Option<&str>) -> Option<&str> {
         .map(|m| m.as_str())
 }
 
+/// `text` with the chat service's `<span>` mentions as `<at>` tags, the form card authors write.
+fn span_mentions_to_at(text: &str) -> Cow<'_, str> {
+    SPAN_MENTION.replace_all(text, |mention: &Captures| {
+        let name = &mention[2];
+        match SPAN_MENTION_ID.captures(&mention[1]) {
+            Some(id) => format!("<at id=\"{}\">{name}</at>", &id[1]),
+            None => format!("<at>{name}</at>"),
+        }
+    })
+}
+
 pub(crate) fn split_mentions(text: &str) -> Vec<Span> {
+    let text = &*span_mentions_to_at(text);
     let mut spans = Vec::new();
     let mut position = 0;
     for mention in MENTION.captures_iter(text) {
@@ -145,6 +167,7 @@ fn inline_html(text: &str, dialect: Dialect) -> String {
     if dialect == Dialect::Message {
         return inline_markdown(text, dialect);
     }
+    let text = &*span_mentions_to_at(text);
     let mut html = String::new();
     let mut position = 0;
     for mention in MENTION.captures_iter(text) {
