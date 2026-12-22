@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
+use chatsvc::graph_events::unescape;
 use regex::{Captures, Regex};
 
 use crate::italic::italicize;
@@ -131,10 +132,11 @@ fn extract_mention_id(attrs: Option<&str>) -> Option<&str> {
         .map(|m| m.as_str())
 }
 
-/// `text` with the chat service's `<span>` mentions as `<at>` tags, the form card authors write.
+/// `text` with the chat service's `<span>` mentions as `<at>` tags, the form card authors write. A span holds
+/// HTML and an `<at>` plain text, so the name is unescaped; `<at>` names cannot hold angle brackets.
 fn span_mentions_to_at(text: &str) -> Cow<'_, str> {
     SPAN_MENTION.replace_all(text, |mention: &Captures| {
-        let name = &mention[2];
+        let name = unescape(&mention[2]).replace(['<', '>'], "");
         match SPAN_MENTION_ID.captures(&mention[1]) {
             Some(id) => format!("<at id=\"{}\">{name}</at>", &id[1]),
             None => format!("<at>{name}</at>"),

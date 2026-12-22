@@ -697,8 +697,8 @@ fn chat_service_span_mentions_parse_and_resolve() {
     };
     let mut card = parse(json!({"body": [
         {"type": "TextBlock", "text": format!("By {}!", span(0, "ada@example.test"))},
-        {"type": "FactSet", "facts": [{"title": "Reporter", "value": span(1, "bob@example.test")}]},
-        {"type": "RichTextBlock", "inlines": [{"type": "TextRun", "text": span(1, "bob@example.test")}]},
+        {"type": "FactSet", "facts": [{"title": "Reporter", "value": span(1, "Bob &amp; Co")}]},
+        {"type": "RichTextBlock", "inlines": [{"type": "TextRun", "text": span(1, "Bob &amp; Co")}]},
         {"type": "TextBlock", "text": "<span class=\"x\">plain</span>"}
     ]}));
     card.resolve_mentions(&[MentionInfo {
@@ -711,7 +711,7 @@ fn chat_service_span_mentions_parse_and_resolve() {
     }]);
 
     let bob = Span::Mention {
-        name: "bob@example.test".into(),
+        name: "Bob & Co".into(),
         id: Some("1".into()),
     };
     let CardElement::Text(text) = &card.items[0].element else {
