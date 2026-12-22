@@ -118,6 +118,8 @@ mod tests {
         let mut watcher = ThemeWatcher::new();
         watcher.retarget(vec![first.path().to_owned()]);
         watcher.retarget(vec![second.path().to_owned()]);
+        // macOS FSEvents batches and delivers the tempdir creation event asynchronously (~200-400 ms).
+        std::thread::sleep(Duration::from_millis(500));
         watcher.settle();
         std::fs::write(first.path().join("a.toml"), "x").unwrap();
         assert!(!wait_for_change(&mut watcher));
