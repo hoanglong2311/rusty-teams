@@ -1849,7 +1849,6 @@ composer:
   mention:
     bot: "Bot"
     channel: "Kanał"
-    bot: "Bot"
     tag: "Tag"
     team: "Zespół"
   plus:

@@ -1849,7 +1849,6 @@ composer:
   mention:
     bot: "Bot"
     channel: "Canal"
-    bot: "Bot"
     tag: "Balise"
     team: "Équipe"
   plus:

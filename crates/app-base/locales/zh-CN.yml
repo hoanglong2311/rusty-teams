@@ -1849,7 +1849,6 @@ composer:
   mention:
     bot: "机器人"
     channel: "频道"
-    bot: "机器人"
     tag: "标记"
     team: "团队"
   plus:

@@ -1849,7 +1849,6 @@ composer:
   mention:
     bot: "Бот"
     channel: "Канал"
-    bot: "Бот"
     tag: "Тег"
     team: "Команда"
   plus:
