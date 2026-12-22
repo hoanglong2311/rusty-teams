@@ -284,7 +284,7 @@ BIN_FILE_INFO="$(file "$APP/Contents/MacOS/teams")"
 echo "$BIN_FILE_INFO"
 [[ "$BIN_FILE_INFO" == *"$EXPECTED_FILE_ARCH"* ]] || fail "Binary arch mismatch: expected $EXPECTED_FILE_ARCH"
 
-strings "$APP/Contents/MacOS/teams" | grep -Fq "$TAG" || fail "Binary does not appear to contain stamped release tag '$TAG'"
+LC_ALL=C grep -aFq "$TAG" "$APP/Contents/MacOS/teams" || fail "Binary does not appear to contain stamped release tag '$TAG'"
 echo "OK: binary embeds release tag $TAG"
 
 OUT_DIR="${OUT_DIR:-dist/$TAG}"
