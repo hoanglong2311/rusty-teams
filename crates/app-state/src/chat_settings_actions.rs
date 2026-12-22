@@ -12,6 +12,40 @@ use crate::runtime;
 const META_MARKDOWN_MODE: &str = "compose.markdown_mode";
 const META_ACTIONS_ON_RIGHT_CLICK: &str = "chat.message_actions_on_right_click";
 const META_CHANNEL_POST_ORDER: &str = "chat.channel_post_order";
+const META_CHANNEL_VIEW_LAYOUT_PREFIX: &str = "channel.layout.";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ChannelViewLayout {
+    #[default]
+    Posts,
+    Threads,
+}
+
+impl ChannelViewLayout {
+    fn as_meta(self) -> &'static str {
+        match self {
+            Self::Posts => "posts",
+            Self::Threads => "threads",
+        }
+    }
+
+    fn from_meta(value: Option<&str>) -> Self {
+        match value {
+            Some("threads") => Self::Threads,
+            _ => Self::Posts,
+        }
+    }
+}
+
+fn channel_layout_meta_key(channel_id: &str) -> String {
+    format!("{META_CHANNEL_VIEW_LAYOUT_PREFIX}{channel_id}")
+}
+
+pub fn stored_channel_view_layout(store: &Store, channel_id: &str) -> ChannelViewLayout {
+    let key = channel_layout_meta_key(channel_id);
+    let stored = store.meta(&key).ok().flatten();
+    ChannelViewLayout::from_meta(stored.as_deref())
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ChannelPostOrder {
@@ -149,6 +183,30 @@ impl AppState {
         cx.notify();
     }
 
+    pub fn channel_view_layout(&self, channel_id: &str) -> ChannelViewLayout {
+        self.channel_view_layouts
+            .get(channel_id)
+            .copied()
+            .unwrap_or_else(|| stored_channel_view_layout(&self.store, channel_id))
+    }
+
+    pub fn set_channel_view_layout(
+        &mut self,
+        channel_id: &str,
+        layout: ChannelViewLayout,
+        cx: &mut Context<Self>,
+    ) {
+        if self.channel_view_layout(channel_id) == layout {
+            return;
+        }
+        self.channel_view_layouts
+            .insert(channel_id.to_owned(), layout);
+        let key = channel_layout_meta_key(channel_id);
+        let _ = self.store.set_meta(&key, layout.as_meta());
+        cx.emit(AppEvent::ChatSettings);
+        cx.notify();
+    }
+
     pub fn chat_desktop_notifications(&self, chat_id: &str) -> DesktopNotifications {
         match &self.engine {
             Some(engine) => engine.chat_desktop_notifications(chat_id),
@@ -247,6 +305,26 @@ mod tests {
         assert_eq!(
             stored_channel_post_order(&store),
             ChannelPostOrder::NewestFirst
+        );
+    }
+
+    #[test]
+    fn channel_view_layout_defaults_to_posts_and_persists_per_channel() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(
+            stored_channel_view_layout(&store, "ch-1"),
+            ChannelViewLayout::Posts
+        );
+        store
+            .set_meta(&channel_layout_meta_key("ch-1"), "threads")
+            .unwrap();
+        assert_eq!(
+            stored_channel_view_layout(&store, "ch-1"),
+            ChannelViewLayout::Threads
+        );
+        assert_eq!(
+            stored_channel_view_layout(&store, "ch-2"),
+            ChannelViewLayout::Posts
         );
     }
 }

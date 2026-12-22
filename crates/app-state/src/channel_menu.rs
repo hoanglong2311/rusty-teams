@@ -18,6 +18,7 @@ pub enum ChannelMenuItem {
     Show,
     Hide,
     EditChannel,
+    Layout,
     ManageChannel,
     CopyLink,
     DeleteChannel,
@@ -53,6 +54,7 @@ impl ChannelMenuItem {
             ChannelMenuItem::Show => app_base::ui_locale::tr("state.channel.show"),
             ChannelMenuItem::Hide => app_base::ui_locale::tr("state.channel.hide"),
             ChannelMenuItem::EditChannel => app_base::ui_locale::tr("state.channel.edit"),
+            ChannelMenuItem::Layout => app_base::ui_locale::tr("state.channel.layout"),
             ChannelMenuItem::ManageChannel => app_base::ui_locale::tr("state.channel.manage"),
             ChannelMenuItem::CopyLink => app_base::ui_locale::tr("common.copy_link"),
             ChannelMenuItem::DeleteChannel => app_base::ui_locale::tr("state.channel.delete"),
@@ -135,6 +137,7 @@ pub fn channel_menu_entries(state: ChannelMenuState) -> Vec<MenuEntry<ChannelMen
         entries.push(MenuEntry::Item(ChannelMenuItem::EditChannel));
     }
     entries.extend([
+        MenuEntry::Item(ChannelMenuItem::Layout),
         MenuEntry::Item(ChannelMenuItem::ManageChannel),
         MenuEntry::Item(ChannelMenuItem::CopyLink),
     ]);
@@ -539,6 +542,7 @@ mod tests {
                 "Pin",
                 "Hide",
                 "-",
+                "Layout",
                 "Manage channel",
                 "Copy link"
             ]
@@ -555,6 +559,7 @@ mod tests {
                 "Unpin",
                 "Show",
                 "-",
+                "Layout",
                 "Manage channel",
                 "Copy link"
             ]
@@ -645,6 +650,7 @@ mod tests {
                 "Hide",
                 "-",
                 "Edit channel",
+                "Layout",
                 "Manage channel",
                 "Copy link",
                 "-",

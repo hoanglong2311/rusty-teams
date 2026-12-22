@@ -1602,6 +1602,11 @@ conversation:
     shared: Fichiers
     chat: Conversation
     recap: Récapitulatif
+  thread_pane:
+    title: Fil de discussion
+    close: Fermer le fil
+    reply_count_one: "1 réponse"
+    reply_count_many: "%{count} réponses"
   details:
     open_channel: Ouvrir les détails du canal
     close_channel: Fermer les détails du canal
@@ -1843,6 +1848,7 @@ composer:
     style_heading_3: "Titre 3"
   mention:
     channel: "Canal"
+    bot: "Bot"
     tag: "Balise"
     team: "Équipe"
   plus:
@@ -2198,6 +2204,9 @@ state:
   share_outlook: "Partager vers Outlook"
   channel:
     notifications: "Notifications du canal"
+    layout: "Disposition"
+    layout_posts: "Publications"
+    layout_threads: "Fils"
     pin: "Épingler"
     unpin: "Désépingler"
     show: "Afficher"

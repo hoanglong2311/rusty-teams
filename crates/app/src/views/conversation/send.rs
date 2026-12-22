@@ -89,12 +89,23 @@ impl ConversationView {
             .ok()
             .and_then(|mut found| found.remove(message_id))
             .filter(|record| !record.deleted)?;
+        let author = record
+            .sender_name
+            .clone()
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| {
+                let sender_id = record.sender_id.as_ref()?;
+                self.app
+                    .read(cx)
+                    .store
+                    .display_names(std::slice::from_ref(sender_id))
+                    .ok()
+                    .and_then(|mut names| names.remove(sender_id))
+            })
+            .unwrap_or_else(|| crate::i18n::tr("common.unknown"));
         let preview = ReplyPreview {
             message_id: record.message_id.clone(),
-            author: record
-                .sender_name
-                .clone()
-                .unwrap_or_else(|| crate::i18n::tr("common.unknown")),
+            author,
             excerpt: reply_excerpt(&record),
         };
         Some((record, preview))
@@ -114,6 +125,14 @@ impl ConversationView {
                 .clone()
                 .unwrap_or_else(|| record.message_id.clone());
             self.open_reply_editor(root_id, Some(preview), window, cx);
+            return;
+        }
+        if self.in_channel_stream() {
+            let root_id = record
+                .reply_to_id
+                .clone()
+                .unwrap_or_else(|| record.message_id.clone());
+            self.open_side_thread(root_id, window, cx);
             return;
         }
         self.composer.update(cx, |composer, cx| {
@@ -195,7 +214,7 @@ impl ConversationView {
         }
         match self.current.as_ref().map(|current| &current.mode) {
             Some(ViewMode::Thread(root_id)) => (OutboxTarget::Thread, Some(root_id.clone())),
-            Some(ViewMode::ThreadList) => (OutboxTarget::Post, None),
+            Some(ViewMode::ThreadList | ViewMode::ChannelStream) => (OutboxTarget::Post, None),
             _ => (OutboxTarget::Flat, None),
         }
     }

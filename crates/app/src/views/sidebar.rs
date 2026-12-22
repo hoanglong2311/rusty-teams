@@ -2233,6 +2233,10 @@ pub(crate) fn channel_menu(
                 popup = move_to_submenu(popup, window, cx, &state, channel_id);
                 continue;
             }
+            MenuEntry::Item(ChannelMenuItem::Layout) => {
+                popup = layout_submenu(popup, window, cx, &state, channel_id);
+                continue;
+            }
             MenuEntry::Item(item) => item,
         };
         let (action_state, action_id) = (state.clone(), channel_id.to_owned());
@@ -2264,6 +2268,7 @@ pub(crate) fn channel_menu(
                         ChannelMenuItem::CopyLink => state.copy_channel_link(&action_id, cx),
                         ChannelMenuItem::Notifications
                         | ChannelMenuItem::MoveTo
+                        | ChannelMenuItem::Layout
                         | ChannelMenuItem::EditChannel
                         | ChannelMenuItem::DeleteChannel => {}
                     });
@@ -2302,6 +2307,45 @@ fn move_to_submenu(
     )
 }
 
+fn layout_submenu(
+    popup: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+    state: &Entity<AppState>,
+    channel_id: &str,
+) -> PopupMenu {
+    use crate::chat_settings_actions::ChannelViewLayout;
+    let current = state.read(cx).channel_view_layout(channel_id);
+    let (state, channel_id) = (state.clone(), channel_id.to_owned());
+    popup.submenu_with_icon(
+        Some(menu_icon(channel_menu_icon(ChannelMenuItem::Layout))),
+        ChannelMenuItem::Layout.label(),
+        window,
+        cx,
+        move |submenu, _, _| {
+            let option = |label: String, layout: ChannelViewLayout| {
+                let (state, channel_id) = (state.clone(), channel_id.clone());
+                PopupMenuItem::new(label)
+                    .checked(current == layout)
+                    .on_click(move |_, _, cx| {
+                        state.update(cx, |state, cx| {
+                            state.set_channel_view_layout(&channel_id, layout, cx)
+                        });
+                    })
+            };
+            submenu
+                .item(option(
+                    tr("state.channel.layout_posts"),
+                    ChannelViewLayout::Posts,
+                ))
+                .item(option(
+                    tr("state.channel.layout_threads"),
+                    ChannelViewLayout::Threads,
+                ))
+        },
+    )
+}
+
 fn channel_menu_icon(item: ChannelMenuItem) -> IconName {
     match item {
         ChannelMenuItem::Notifications => IconName::Bell,
@@ -2312,6 +2356,7 @@ fn channel_menu_icon(item: ChannelMenuItem) -> IconName {
         ChannelMenuItem::Show => IconName::Eye,
         ChannelMenuItem::Hide => IconName::EyeOff,
         ChannelMenuItem::EditChannel => IconName::Pencil,
+        ChannelMenuItem::Layout => IconName::MessageSquare,
         ChannelMenuItem::ManageChannel => IconName::Settings,
         ChannelMenuItem::CopyLink => IconName::Link,
         ChannelMenuItem::DeleteChannel => IconName::Trash,

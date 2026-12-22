@@ -1602,6 +1602,11 @@ conversation:
     shared: "공유"
     chat: "채팅"
     recap: "요약"
+  thread_pane:
+    title: 스레드
+    close: 스레드 닫기
+    reply_count_one: "답글 1개"
+    reply_count_many: "답글 %{count}개"
   details:
     open_channel: "채널 세부 정보 열기"
     close_channel: "채널 세부 정보 닫기"
@@ -1843,6 +1848,7 @@ composer:
     style_heading_3: "제목 3"
   mention:
     channel: "채널"
+    bot: "봇"
     tag: "태그"
     team: "팀"
   plus:
@@ -2198,6 +2204,9 @@ state:
   share_outlook: "Outlook에 공유"
   channel:
     notifications: "채널 알림"
+    layout: "레이아웃"
+    layout_posts: "게시물"
+    layout_threads: "스레드"
     pin: "고정"
     unpin: "고정 해제"
     show: "표시"

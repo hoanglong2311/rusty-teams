@@ -1602,6 +1602,11 @@ conversation:
     shared: Спільні
     chat: Чат
     recap: Підсумок
+  thread_pane:
+    title: Гілка
+    close: Закрити гілку
+    reply_count_one: "1 відповідь"
+    reply_count_many: "%{count} відповідей"
   details:
     open_channel: Відкрити відомості про канал
     close_channel: Закрити відомості про канал
@@ -1843,6 +1848,7 @@ composer:
     style_heading_3: "Заголовок 3"
   mention:
     channel: "Канал"
+    bot: "Бот"
     tag: "Тег"
     team: "Команда"
   plus:
@@ -2198,6 +2204,9 @@ state:
   share_outlook: "Поділитися в Outlook"
   channel:
     notifications: "Сповіщення каналу"
+    layout: "Макет"
+    layout_posts: "Дописи"
+    layout_threads: "Гілки"
     pin: "Закріпити"
     unpin: "Відкріпити"
     show: "Показати"

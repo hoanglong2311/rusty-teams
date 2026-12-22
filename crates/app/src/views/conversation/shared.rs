@@ -126,7 +126,8 @@ impl ConversationView {
     }
 
     pub(super) fn shared_active(&self) -> bool {
-        self.pane == ChannelPane::Shared && (self.in_feed() || self.in_chat())
+        self.pane == ChannelPane::Shared
+            && (self.in_feed() || self.in_channel_stream() || self.in_chat())
     }
 
     pub(super) fn in_chat(&self) -> bool {

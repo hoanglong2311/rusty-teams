@@ -1602,6 +1602,11 @@ conversation:
     shared: Shared
     chat: Chat
     recap: Recap
+  thread_pane:
+    title: Thread
+    close: Close thread
+    reply_count_one: "1 reply"
+    reply_count_many: "%{count} replies"
   details:
     open_channel: Open channel details
     close_channel: Close channel details
@@ -2199,6 +2204,9 @@ state:
   share_outlook: "Share to Outlook"
   channel:
     notifications: "Channel notifications"
+    layout: "Layout"
+    layout_posts: "Posts"
+    layout_threads: "Threads"
     pin: "Pin"
     unpin: "Unpin"
     show: "Show"

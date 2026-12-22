@@ -1602,6 +1602,11 @@ conversation:
     shared: 共用
     chat: 聊天
     recap: 回顧
+  thread_pane:
+    title: 討論串
+    close: 關閉討論串
+    reply_count_one: "1 則回覆"
+    reply_count_many: "%{count} 則回覆"
   details:
     open_channel: 開啟頻道詳細資料
     close_channel: 關閉頻道詳細資料
@@ -1843,6 +1848,7 @@ composer:
     style_heading_3: "標題 3"
   mention:
     channel: "頻道"
+    bot: "機器人"
     tag: "標籤"
     team: "團隊"
   plus:
@@ -2198,6 +2204,9 @@ state:
   share_outlook: "分享至 Outlook"
   channel:
     notifications: "頻道通知"
+    layout: "版面配置"
+    layout_posts: "貼文"
+    layout_threads: "討論串"
     pin: "釘選"
     unpin: "取消釘選"
     show: "顯示"

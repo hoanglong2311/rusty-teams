@@ -1602,6 +1602,11 @@ conversation:
     shared: Geteilt
     chat: Chat
     recap: Zusammenfassung
+  thread_pane:
+    title: Thread
+    close: Thread schliessen
+    reply_count_one: "1 Antwort"
+    reply_count_many: "%{count} Antworten"
   details:
     open_channel: Kanaldetails öffnen
     close_channel: Kanaldetails schliessen
@@ -1843,6 +1848,7 @@ composer:
     style_heading_3: "Überschrift 3"
   mention:
     channel: "Kanal"
+    bot: "Bot"
     tag: "Tag"
     team: "Team"
   plus:
@@ -2198,6 +2204,9 @@ state:
   share_outlook: "In Outlook teilen"
   channel:
     notifications: "Kanalbenachrichtigungen"
+    layout: "Layout"
+    layout_posts: "Beiträge"
+    layout_threads: "Threads"
     pin: "Anheften"
     unpin: "Loslösen"
     show: "Anzeigen"

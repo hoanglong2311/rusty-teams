@@ -219,6 +219,8 @@ pub struct MessageRow {
     pub forwarded: bool,
     pub translation: Option<TranslationLine>,
     pub call: Option<CallCard>,
+    /// Number of replies in this message's thread (used in channel Threads layout).
+    pub thread_reply_count: usize,
 }
 
 impl MessageRow {
@@ -844,6 +846,7 @@ fn event_row(
         forwarded: false,
         translation: None,
         call: Some(card),
+        thread_reply_count: 0,
         time,
     }
 }
@@ -957,7 +960,18 @@ fn message_row_with(
         application_id: record.sender_application_id.clone(),
         created_at: record.created_at,
         series: Series::default(),
-        author: record.sender_name.clone().unwrap_or_else(unknown_author),
+        author: record
+            .sender_name
+            .clone()
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| {
+                record
+                    .sender_id
+                    .as_deref()
+                    .and_then(|id| context.names.get(id))
+                    .cloned()
+            })
+            .unwrap_or_else(unknown_author),
         time: clock_label(record.created_at, context.offset),
         day_header: Some(format::day_label(local.date_naive(), context.today)),
         blocks,
@@ -995,6 +1009,7 @@ fn message_row_with(
         forwarded: is_forwarded(record),
         translation: translation.line,
         call: None,
+        thread_reply_count: 0,
     }
 }
 
@@ -1026,6 +1041,34 @@ pub fn flat_rows(records: &[MessageRecord], context: &RowContext, has_older: boo
         rows.push(Row::Message(Box::new(row)));
     }
     assign_series(&mut rows);
+    rows
+}
+
+/// Flat chronological stream of root channel messages for Teams' Threads layout,
+/// annotated with each root's reply count so users can open its thread in the side pane.
+pub fn channel_thread_stream_rows(
+    records: &[MessageRecord],
+    context: &RowContext,
+    has_older: bool,
+) -> Vec<Row> {
+    let mut reply_counts: HashMap<&str, usize> = HashMap::new();
+    let mut roots: Vec<MessageRecord> = Vec::new();
+    for record in records {
+        if let Some(root_id) = record.reply_to_id.as_deref() {
+            if !record.deleted && record.call_event_json.is_none() {
+                *reply_counts.entry(root_id).or_insert(0) += 1;
+            }
+        } else {
+            roots.push(record.clone());
+        }
+    }
+    let mut rows = flat_rows(&roots, context, has_older);
+    for row in rows.iter_mut() {
+        if let Row::Message(message) = row {
+            message.thread_reply_count =
+                reply_counts.get(message.key.as_str()).copied().unwrap_or(0);
+        }
+    }
     rows
 }
 

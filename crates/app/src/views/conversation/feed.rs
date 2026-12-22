@@ -13,10 +13,12 @@ use gpui_kit::*;
 use crate::chat_settings_actions::ChannelPostOrder;
 
 use super::{ConversationView, ViewMode};
+use crate::app_state::Selection;
 use crate::i18n::tr;
 use crate::notice::short_error;
 use crate::rows::Row;
 use crate::runtime;
+use crate::theme;
 use crate::views::channel_tabs::ChannelPane;
 use crate::views::composer::{Composer, ComposerEvent, ReplyPreview};
 use crate::views::post_card::{PostAction, post_in_channel_card};
@@ -46,6 +48,101 @@ impl ConversationView {
                 .current
                 .as_ref()
                 .is_some_and(|current| current.mode == ViewMode::ThreadList)
+    }
+
+    pub(super) fn in_channel_stream(&self) -> bool {
+        !self.draft_active
+            && self
+                .current
+                .as_ref()
+                .is_some_and(|current| current.mode == ViewMode::ChannelStream)
+    }
+
+    pub(super) fn open_side_thread(
+        &mut self,
+        root_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Selection::Channel(channel_id)) = self
+            .current
+            .as_ref()
+            .map(|current| current.selection.clone())
+        else {
+            return;
+        };
+        self.channel_details_open = false;
+        self.find_panel = None;
+        self.find_subscription = None;
+        if self
+            .side_thread
+            .as_ref()
+            .is_some_and(|(open_root, _)| open_root == &root_id)
+        {
+            return;
+        }
+        let app = self.app.clone();
+        let pane = cx.new(|cx| {
+            ConversationView::build(
+                app,
+                Some(Selection::Channel(channel_id)),
+                Some(root_id.clone()),
+                window,
+                cx,
+            )
+        });
+        self.side_thread = Some((root_id, pane));
+        cx.notify();
+    }
+
+    pub(super) fn close_side_thread(&mut self, cx: &mut Context<Self>) {
+        if self.side_thread.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn render_side_thread(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (_, pane) = self.side_thread.as_ref()?;
+        Some(
+            v_flex()
+                .id("channel-side-thread-pane")
+                .h_full()
+                .w(px(380.))
+                .min_w_0()
+                .flex_none()
+                .border_l_1()
+                .border_color(theme::border())
+                .bg(theme::surface())
+                .child(
+                    h_flex()
+                        .h(px(48.))
+                        .px(px(16.))
+                        .items_center()
+                        .justify_between()
+                        .border_b_1()
+                        .border_color(theme::border())
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::text())
+                                .child(tr("conversation.thread_pane.title")),
+                        )
+                        .child(
+                            Button::new("close-side-thread")
+                                .icon(gpui_kit::assets::IconName::Close)
+                                .ghost()
+                                .size(px(28.))
+                                .rounded(px(6.))
+                                .tooltip(tr("conversation.thread_pane.close"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.close_side_thread(cx);
+                                })),
+                        ),
+                )
+                .child(div().flex_1().min_h_0().w_full().child(pane.clone()))
+                .into_any_element(),
+        )
     }
 
     pub(super) fn channel_post_order(&self, cx: &App) -> ChannelPostOrder {
@@ -465,7 +562,7 @@ impl ConversationView {
     pub(in crate::views) fn open_thread_root(&self) -> Option<String> {
         match &self.current.as_ref()?.mode {
             ViewMode::Thread(root_id) => Some(root_id.clone()),
-            ViewMode::Flat | ViewMode::ThreadList => None,
+            ViewMode::Flat | ViewMode::ThreadList | ViewMode::ChannelStream => None,
         }
     }
 
