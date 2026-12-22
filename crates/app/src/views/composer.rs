@@ -605,6 +605,7 @@ impl Composer {
             Some(':') => emoji::closing_code(value, cursor)
                 .and_then(|(range, code)| Some((range, emoji::lookup(code)?))),
             Some(' ') => emoji::smiley_before_space(value, cursor),
+            Some(')' | '(' | 'D' | '3') => emoji::smiley_at_cursor(value, cursor),
             _ => None,
         };
         let Some((range, glyph)) = found else {

@@ -5,7 +5,9 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 pub use recent::Recent;
-pub use typing::{active_query, closing_code, smiley_before_space, trailing_smiley, typed_char};
+pub use typing::{
+    active_query, closing_code, smiley_at_cursor, smiley_before_space, trailing_smiley, typed_char,
+};
 
 #[derive(Debug)]
 pub struct Emoji {
