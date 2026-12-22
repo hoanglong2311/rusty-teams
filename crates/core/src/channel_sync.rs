@@ -29,17 +29,26 @@ impl<R: Remote> SyncEngine<R> {
                 delta_link: None,
                 ..previous.clone()
             };
-            if let Ok(delta) = self
+            if let Ok(mut delta) = self
                 .fetch_channel_delta(team_id, channel_id, &with_link, start)
                 .await
             {
+                if let Ok(healed) = self.heal_missing_reply_roots(team_id, channel_id).await {
+                    delta.merge(healed);
+                }
                 self.announce(channel_id, !delta.is_empty());
                 return Ok(delta);
             }
             self.store.set_sync_state(channel_id, &previous)?;
         }
-        self.refresh_channel_first_page(team_id, channel_id, previous)
-            .await
+        let mut delta = self
+            .refresh_channel_first_page(team_id, channel_id, previous)
+            .await?;
+        if let Ok(healed) = self.heal_missing_reply_roots(team_id, channel_id).await {
+            self.announce(channel_id, !healed.is_empty());
+            delta.merge(healed);
+        }
+        Ok(delta)
     }
 
     async fn refresh_channel_first_page(
@@ -158,12 +167,24 @@ impl<R: Remote> SyncEngine<R> {
             .iter()
             .filter_map(|message| message_record(channel_id, message))
             .collect();
-        let root_ids: Vec<String> = items
+        let mut root_ids: Vec<String> = items
             .iter()
             .filter(|message| message.reply_to_id.is_none() && !message.is_deleted())
             .filter(|message| message_record(channel_id, message).is_some())
             .map(|message| message.id.clone())
             .collect();
+        let missing_roots = self.missing_reply_roots(channel_id, &records)?;
+        if !missing_roots.is_empty() {
+            let (roots, fetched_root_ids) = self
+                .fetch_missing_roots(team_id, channel_id, &missing_roots)
+                .await?;
+            records.extend(roots);
+            for root_id in fetched_root_ids {
+                if !root_ids.contains(&root_id) {
+                    root_ids.push(root_id);
+                }
+            }
+        }
         if !root_ids.is_empty() {
             let listings = self
                 .remote
@@ -259,6 +280,109 @@ impl<R: Remote> SyncEngine<R> {
             )?;
         }
         Ok(sorted(records))
+    }
+
+    async fn heal_missing_reply_roots(&self, team_id: &str, channel_id: &str) -> Result<Delta> {
+        let recent = self.store.messages(channel_id, None, self.config.open_limit)?;
+        let missing_roots = self.missing_reply_roots(channel_id, &recent)?;
+        if missing_roots.is_empty() {
+            return Ok(Delta::default());
+        }
+        let to_fetch: Vec<String> = {
+            let mut healed = self
+                .missing_roots_healed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            missing_roots
+                .into_iter()
+                .filter(|root_id| healed.insert(format!("{channel_id}\0{root_id}")))
+                .collect()
+        };
+        if to_fetch.is_empty() {
+            return Ok(Delta::default());
+        }
+        let (mut records, fetched_root_ids) = self
+            .fetch_missing_roots(team_id, channel_id, &to_fetch)
+            .await?;
+        if !fetched_root_ids.is_empty() {
+            let listings = self
+                .remote
+                .channel_replies(team_id, channel_id, &fetched_root_ids)
+                .await?;
+            for listing in listings {
+                let replies = match listing {
+                    Err(error) if is_refused(&error) => continue,
+                    listing => listing?,
+                };
+                records.extend(
+                    replies
+                        .iter()
+                        .filter_map(|reply| message_record(channel_id, reply)),
+                );
+            }
+        }
+        if records.is_empty() {
+            return Ok(Delta::default());
+        }
+        self.apply_chat_emotions(channel_id, &mut records).await;
+        self.ingest(channel_id, records)
+    }
+
+    fn missing_reply_roots(
+        &self,
+        channel_id: &str,
+        records: &[MessageRecord],
+    ) -> Result<Vec<String>> {
+        let present: std::collections::HashSet<&str> = records
+            .iter()
+            .map(|record| record.message_id.as_str())
+            .collect();
+        let mut candidates: Vec<String> = Vec::new();
+        for record in records {
+            let Some(root_id) = record.reply_to_id.as_deref() else {
+                continue;
+            };
+            if present.contains(root_id) || candidates.iter().any(|known| known == root_id) {
+                continue;
+            }
+            candidates.push(root_id.to_owned());
+        }
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let cached = self.store.messages_by_id(channel_id, &candidates)?;
+        Ok(candidates
+            .into_iter()
+            .filter(|root_id| !cached.contains_key(root_id))
+            .collect())
+    }
+
+    async fn fetch_missing_roots(
+        &self,
+        team_id: &str,
+        channel_id: &str,
+        missing_roots: &[String],
+    ) -> Result<(Vec<MessageRecord>, Vec<String>)> {
+        let mut records = Vec::new();
+        let mut fetched_root_ids = Vec::new();
+        for root_id in missing_roots {
+            let root = match self
+                .remote
+                .channel_message(team_id, channel_id, root_id)
+                .await
+            {
+                Ok(message) => message,
+                Err(error) if is_refused(&error) => continue,
+                Err(error) => return Err(error),
+            };
+            if let Some(record) = message_record(channel_id, &root) {
+                records.push(record);
+                if !root.is_deleted() {
+                    fetched_root_ids.push(root_id.clone());
+                }
+            }
+        }
+        Ok((records, fetched_root_ids))
     }
 }
 
