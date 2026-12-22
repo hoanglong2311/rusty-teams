@@ -400,29 +400,71 @@ struct BuiltRows {
     placeholders: bool,
 }
 
+fn load_channel_records(
+    store: &store::Store,
+    conversation_id: &str,
+    limit: usize,
+) -> (Vec<MessageRecord>, bool) {
+    let mut records = store
+        .messages(conversation_id, None, limit)
+        .unwrap_or_default();
+    let more_cached = records.len() >= limit;
+    let present: std::collections::HashSet<String> = records
+        .iter()
+        .map(|record| record.message_id.clone())
+        .collect();
+    let mut missing_roots = Vec::new();
+    for record in &records {
+        let Some(root_id) = record.reply_to_id.as_deref() else {
+            continue;
+        };
+        if !present.contains(root_id) && !missing_roots.iter().any(|known| known == root_id) {
+            missing_roots.push(root_id.to_owned());
+        }
+    }
+    if !missing_roots.is_empty()
+        && let Ok(found) = store.messages_by_id(conversation_id, &missing_roots)
+        && !found.is_empty()
+    {
+        records.extend(found.into_values());
+        records.sort_by(|left, right| {
+            left.created_at
+                .cmp(&right.created_at)
+                .then_with(|| left.message_id.cmp(&right.message_id))
+        });
+    }
+    (records, more_cached)
+}
+
 fn load_records(store: &store::Store, plan: &RebuildPlan) -> LoadedRecords {
     let sync_state = store.sync_state(&plan.conversation_id).ok().flatten();
-    let records = match (&plan.thread_root, plan.window) {
-        (Some(root_id), _) => store
-            .thread_messages(&plan.conversation_id, root_id)
-            .unwrap_or_default(),
-        (None, Some((oldest, newest, _, _))) => store
-            .messages_between(&plan.conversation_id, oldest, newest)
-            .unwrap_or_default(),
-        (None, None) if plan.is_chat => without_islands(
+    let (records, more_cached) = match (&plan.thread_root, plan.window) {
+        (Some(root_id), _) => (
             store
-                .messages(&plan.conversation_id, None, plan.limit)
+                .thread_messages(&plan.conversation_id, root_id)
                 .unwrap_or_default(),
-            sync_state.as_ref().and_then(|state| state.oldest_loaded),
+            false,
         ),
-        (None, None) => store
-            .messages(&plan.conversation_id, None, plan.limit)
-            .unwrap_or_default(),
+        (None, Some((oldest, newest, _, _))) => (
+            store
+                .messages_between(&plan.conversation_id, oldest, newest)
+                .unwrap_or_default(),
+            false,
+        ),
+        (None, None) if plan.is_chat => {
+            let records = without_islands(
+                store
+                    .messages(&plan.conversation_id, None, plan.limit)
+                    .unwrap_or_default(),
+                sync_state.as_ref().and_then(|state| state.oldest_loaded),
+            );
+            let more_cached = records.len() >= plan.limit;
+            (records, more_cached)
+        }
+        (None, None) => load_channel_records(store, &plan.conversation_id, plan.limit),
     };
     LoadedRecords {
-        more_cached: plan.thread_root.is_none()
-            && plan.window.is_none()
-            && records.len() >= plan.limit,
+        more_cached,
         records,
         sync_has_more: sync_state.as_ref().is_none_or(|state| state.has_more),
     }
@@ -3345,6 +3387,60 @@ mod tests {
             assert_eq!(composer.unsent(cx).unwrap().text(), "Meeting draft");
             assert_eq!(composer.reply_target_id(), None);
         });
+    }
+
+    #[test]
+    fn load_channel_records_includes_older_root_posts_for_recent_replies() {
+        let store = Store::open_in_memory().unwrap();
+        let channel_id = "19:channel@thread.tacv2";
+        let base = chrono::Utc::now() - chrono::Duration::days(60);
+        let make = |id: &str,
+                    minutes_offset: chrono::Duration,
+                    reply_to_id: Option<&str>,
+                    subject: Option<&str>| store::MessageRecord {
+            conversation_id: channel_id.to_owned(),
+            message_id: id.to_owned(),
+            sender_id: Some("user-1".into()),
+            sender_name: Some("Ada".into()),
+            created_at: base + minutes_offset,
+            body_html: format!("<p>{id}</p>"),
+            reply_to_id: reply_to_id.map(str::to_owned),
+            subject: subject.map(str::to_owned),
+            edited_at: None,
+            deleted: false,
+            importance: store::MessageImportance::Normal,
+            reactions_json: "[]".into(),
+            attachments_json: "[]".into(),
+            links_json: "[]".into(),
+            mentions_json: "[]".into(),
+            call_event_json: None,
+            sender_application_id: None,
+        };
+        let mut records = vec![make("old-root", chrono::Duration::zero(), None, Some("Old topic"))];
+        for idx in 1..=5 {
+            records.push(make(
+                &format!("newer-{idx}"),
+                chrono::Duration::days(30) + chrono::Duration::minutes(idx),
+                None,
+                None,
+            ));
+        }
+        records.push(make(
+            "fresh-reply",
+            chrono::Duration::days(59),
+            Some("old-root"),
+            None,
+        ));
+        store.upsert_messages(&records).unwrap();
+
+        let (loaded, more_cached) = super::load_channel_records(&store, channel_id, 3);
+        assert!(more_cached);
+        assert!(loaded.iter().any(|record| record.message_id == "old-root"));
+        assert!(
+            loaded
+                .iter()
+                .any(|record| record.message_id == "fresh-reply")
+        );
     }
 
     #[gpui_kit::test]

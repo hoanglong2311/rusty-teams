@@ -306,6 +306,41 @@ async fn channel_meeting_quotes_cannot_redirect_a_reply_to_a_different_thread() 
 }
 
 #[tokio::test]
+async fn channel_delta_reply_for_missing_old_root_fetches_the_root_and_replies() {
+    let fake = Arc::new(Fake::default());
+    let old_root = thread(1, 0, 0);
+    let mut old_reply = thread(2, 0, 0);
+    old_reply.reply_to_id = Some("m0001".to_owned());
+    let mut fresh_reply = thread(50, 0, 0);
+    fresh_reply.reply_to_id = Some("m0001".to_owned());
+    *fake.thread_replies.lock().unwrap() = vec![old_reply, fresh_reply.clone()];
+    *fake.channel_pages.lock().unwrap() = vec![vec![thread(40, 40, 0)]];
+    let engine = channel_engine(&fake).await;
+    engine.fetch_newer(CHANNEL).await.unwrap();
+
+    // Put the old root in channel_pages so Fake::channel_message can serve it.
+    fake.channel_pages
+        .lock()
+        .unwrap()
+        .push(vec![old_root.clone()]);
+    *fake.delta_items.lock().unwrap() = vec![fresh_reply];
+    engine.fetch_newer(CHANNEL).await.unwrap();
+
+    let fetched = engine
+        .store()
+        .messages_by_id(CHANNEL, &["m0001".to_owned(), "m0002".to_owned(), "m0050".to_owned()])
+        .unwrap();
+    assert!(fetched.contains_key("m0001"), "missing old root was not fetched");
+    assert!(fetched.contains_key("m0002"), "sibling reply was not fetched");
+    assert!(fetched.contains_key("m0050"), "fresh delta reply missing");
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|call| call == "channel_message m0001")
+    );
+}
+
+#[tokio::test]
 async fn channel_delta_picks_up_new_and_edited_posts_and_stores_the_link() {
     let fake = Arc::new(Fake::default());
     let engine = channel_engine(&fake).await;
