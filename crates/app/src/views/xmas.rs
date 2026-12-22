@@ -1,6 +1,9 @@
 //! Frost Navy Xmas decorations: falling snow, a string of twinkling lights under the title bar, Santa
 //! hats, holly, ornaments, a candy cane selection, snow on the list's top edge and snowy pines at its foot.
-//! Look only: nothing here takes clicks or changes what a screen holds.
+//! Santa flies a lap over the window now and then. Look only: nothing here takes clicks or changes what a
+//! screen holds.
+
+mod santa;
 
 use std::f32::consts::TAU;
 use std::sync::{Arc, OnceLock};
@@ -12,6 +15,8 @@ use gpui_kit::*;
 use super::title_bar::TITLE_BAR_HEIGHT;
 
 const FRAME: Duration = Duration::from_millis(33);
+/// Frame time while Santa is on screen, so his gallop stays smooth.
+const SANTA_FRAME: Duration = Duration::from_millis(16);
 const FLAKE_SPACING: f32 = 24.;
 const MAX_FLAKES: usize = 55;
 const BULBS: usize = 28;
@@ -252,6 +257,10 @@ fn svg_image(cell: &'static OnceLock<Arc<Image>>, bytes: &'static [u8]) -> Arc<I
 /// Snow and lights over the whole window. Redraws itself while the Xmas look is on and motion is allowed.
 pub struct XmasOverlay {
     started: Instant,
+    /// Picks Santa's routes, so each launch flies a different sequence.
+    seed: u32,
+    /// Santa was on screen in the last frame.
+    santa: bool,
     /// Whether the last frame drew decorations, so turning the look off clears them once.
     drawn: bool,
     _ticker: Task<()>,
@@ -260,20 +269,28 @@ pub struct XmasOverlay {
 impl XmasOverlay {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let ticker = cx.spawn(async move |this, cx| {
+            let mut wait = FRAME;
             loop {
-                cx.background_executor().timer(FRAME).await;
-                let alive = this.update(cx, |overlay, cx| {
+                cx.background_executor().timer(wait).await;
+                let next = this.update(cx, |overlay, cx| {
                     if overlay.drawn || (enabled(cx) && !cx.reduce_motion()) {
                         cx.notify();
                     }
+                    if overlay.santa { SANTA_FRAME } else { FRAME }
                 });
-                if alive.is_err() {
-                    break;
+                match next {
+                    Ok(next) => wait = next,
+                    Err(_) => break,
                 }
             }
         });
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.subsec_nanos());
         Self {
             started: Instant::now(),
+            seed,
+            santa: false,
             drawn: false,
             _ticker: ticker,
         }
@@ -283,15 +300,19 @@ impl XmasOverlay {
 impl Render for XmasOverlay {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drawn = enabled(cx) && !cx.reduce_motion();
+        self.santa = false;
         if !self.drawn {
             return div().into_any_element();
         }
         let seconds = self.started.elapsed().as_secs_f32();
+        let seed = self.seed;
+        self.santa = santa::active(seconds);
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
                 paint_snow(bounds, seconds, window);
                 paint_lights(bounds, seconds, window);
+                santa::paint(bounds, seconds, seed, window);
             },
         )
         .absolute()
