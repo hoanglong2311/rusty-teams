@@ -746,6 +746,29 @@ fn chat_service_span_mentions_parse_and_resolve() {
 }
 
 #[test]
+fn span_mention_names_are_measured_after_decoding() {
+    let spans = |name: &str| {
+        let card = parse(json!({"body": [{"type": "TextBlock", "text": format!(
+            "<span itemtype=\"http://schema.skype.com/Mention\" itemid=\"0\">{name}</span>"
+        )}]}));
+        let CardElement::Text(text) = &card.items[0].element else {
+            panic!("text")
+        };
+        text.spans.clone()
+    };
+    let longest = "a".repeat(99);
+    assert_eq!(
+        spans(&format!("{longest}&amp;")),
+        vec![Span::Mention {
+            name: format!("{longest}&"),
+            id: Some("0".into()),
+        }]
+    );
+    let too_long = "a".repeat(101);
+    assert_eq!(spans(&too_long), vec![Span::Text(too_long)]);
+}
+
+#[test]
 fn resolve_mentions_replaces_names_and_links_profiles_including_nested_cards() {
     let mut card = parse(json!({
         "body": [{
