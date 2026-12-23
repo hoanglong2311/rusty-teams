@@ -1196,7 +1196,14 @@ impl ConversationView {
                     if let Some(root) = pinned_thread {
                         engine.open_channel_thread(&conversation_id, &root).await
                     } else {
-                        engine.fetch_newer(&conversation_id).await.map(|_| ())
+                        let mut delta = engine.fetch_newer_messages(&conversation_id).await?;
+                        let enrich_engine = engine.clone();
+                        let _ = runtime::spawn(async move {
+                            enrich_engine
+                                .enrich_conversation(&conversation_id, &mut delta)
+                                .await;
+                        });
+                        Ok(())
                     }
                 });
                 cx.spawn(async move |this, cx| {

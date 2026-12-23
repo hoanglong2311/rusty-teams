@@ -24,7 +24,7 @@ const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(5 * 60);
 
 const DEFAULT_MIDDLE_TIER: &str = "https://teams.cloud.microsoft/api/mt/emea";
 const DEFAULT_MIDDLE_TIER_LEGACY: &str = "https://teams.microsoft.com/api/mt/emea";
-const DEFAULT_CSA: &str = "https://teams.cloud.microsoft/api/csa/emea";
+pub(crate) const DEFAULT_CSA: &str = "https://teams.cloud.microsoft/api/csa/emea";
 const DEFAULT_CHATSVC: &str = "https://teams.cloud.microsoft/api/chatsvc/emea";
 const DEFAULT_NSS: &str = "https://teams.cloud.microsoft/api/nss/emea";
 const DEFAULT_FABRIC: &str = "https://teams.cloud.microsoft/fabric/emea";
@@ -436,8 +436,7 @@ fn discover_from_region_gtms(gtms: &Value) -> Option<DiscoveredFields> {
     .into_iter()
     .filter_map(str_field)
     .find_map(|raw| clean_service_url(raw, &CHATSVC_SERVICE_HOSTS))
-    .map(|url| strip_suffix_ci(&url, "/api/v1/teams"))
-    .map(|url| strip_suffix_ci(&url, "/api/v1"));
+    .map(|url| strip_api_version_suffix(&url));
 
     let chatsvc = ["chatServiceAfd", "chatService"]
         .into_iter()
@@ -500,6 +499,7 @@ fn discover_from_region_gtms(gtms: &Value) -> Option<DiscoveredFields> {
             presence
                 .as_ref()
                 .and_then(|p| extract_region_after(&p.base, "/ups/"))
+                .map(normalize_presence_region)
         });
 
     let csa = csa_direct.map(DiscoveredUrl::explicit).or_else(|| {
@@ -619,6 +619,34 @@ fn clean_service_url(raw: &str, rules: &[HostRule]) -> Option<String> {
         Some(format!("https://{host}"))
     } else {
         Some(format!("https://{host}{path}"))
+    }
+}
+
+fn strip_api_version_suffix(value: &str) -> String {
+    let Some(after_scheme) = value.find("://").map(|i| i + 3) else {
+        return value.to_owned();
+    };
+    let Some(rel_path_start) = value[after_scheme..].find('/') else {
+        return value.to_owned();
+    };
+    let path_start = after_scheme + rel_path_start;
+    let lower_path = value[path_start..].to_ascii_lowercase();
+    let bytes = lower_path.as_bytes();
+    let mut offset = 0;
+    while let Some(found) = lower_path[offset..].find("/api/v") {
+        let idx = offset + found;
+        if bytes.get(idx + 6).is_some_and(u8::is_ascii_digit) {
+            return value[..path_start + idx].trim_end_matches('/').to_owned();
+        }
+        offset = idx + 6;
+    }
+    value.to_owned()
+}
+
+fn normalize_presence_region(region: String) -> String {
+    match region.as_str() {
+        "noam" => "amer".to_owned(),
+        _ => region,
     }
 }
 
@@ -1079,6 +1107,47 @@ mod tests {
         assert_eq!(
             merged.trouter_host.as_deref(),
             Some("go-amer.trouter.teams.microsoft.com")
+        );
+    }
+
+    #[test]
+    fn strips_arbitrary_api_version_suffixes_from_csa_direct() {
+        for raw in [
+            "https://teams.cloud.microsoft/api/csa/apac/api/v1",
+            "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams",
+            "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams/users/me",
+            "https://teams.cloud.microsoft/api/csa/apac/api/v2/teams",
+            "https://teams.cloud.microsoft/api/csa/apac/API/V2/teams/users/me/",
+            "https://teams.cloud.microsoft/api/csa/apac/api/v1.0/teams",
+        ] {
+            let gtms = json!({ "chatServiceAggregator": raw });
+            let endpoints = from_region_gtms(&gtms).unwrap();
+            assert_eq!(
+                endpoints.csa, "https://teams.cloud.microsoft/api/csa/apac",
+                "for raw CSA URL {raw}"
+            );
+            assert_eq!(
+                endpoints.rewrite_url(
+                    "https://teams.cloud.microsoft/api/csa/emea/api/v1/teams/users/me/conversationFolders"
+                ),
+                "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams/users/me/conversationFolders"
+            );
+        }
+    }
+
+    #[test]
+    fn normalizes_noam_presence_region_to_amer_when_inferring_regional_bases() {
+        let gtms = json!({
+            "middleTier": "https://teams.cloud.microsoft/api/mt/part/amer-02",
+            "presenceUPS": "https://teams.cloud.microsoft/ups/noam/",
+            "unifiedPresence": "https://noam.presence.teams.microsoft.com/"
+        });
+        let endpoints = from_region_gtms(&gtms).unwrap();
+        assert_eq!(endpoints.csa, "https://teams.cloud.microsoft/api/csa/amer");
+        assert_eq!(endpoints.nss, "https://teams.cloud.microsoft/api/nss/amer");
+        assert_eq!(
+            endpoints.fabric,
+            "https://teams.cloud.microsoft/fabric/amer"
         );
     }
 }
