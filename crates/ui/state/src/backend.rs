@@ -935,7 +935,9 @@ fn is_folder_not_found(error: &teams_core::Error) -> bool {
             status: 404,
             ..
         })) => true,
-        teams_core::Error::Folders(message) => message.contains("HTTP 404"),
+        teams_core::Error::Folders(message) => {
+            !message.is_empty() && message.split("; ").all(|part| part.contains("HTTP 404"))
+        }
         _ => false,
     }
 }
@@ -1524,11 +1526,10 @@ async fn handle_message_event(
     events: EventSender,
     event: MessageEvent,
 ) {
-    let initial_resync = event_resync(&event.kind, false);
-    if let Some(resync) = initial_resync {
-        let _ = nudge.send(resync);
-    }
     let Some(plan) = refresh_plan(&event) else {
+        if let Some(resync) = event_resync(&event.kind, false) {
+            let _ = nudge.send(resync);
+        }
         return;
     };
     let outcome = match &plan {
@@ -1557,9 +1558,7 @@ async fn handle_message_event(
             .map(|_| ()),
     };
     let unknown = matches!(outcome, Err(teams_core::Error::UnknownConversation(_)));
-    if initial_resync.is_none()
-        && let Some(resync) = event_resync(&event.kind, unknown)
-    {
+    if let Some(resync) = event_resync(&event.kind, unknown) {
         let _ = nudge.send(resync);
     }
     if let (
@@ -1570,9 +1569,22 @@ async fn handle_message_event(
         },
     ) = (outcome, &plan)
     {
-        let _ = engine
+        if let Ok(mut late_delta) = engine
             .fetch_until_cached(conversation_id, message_id, &ARRIVAL_RETRY_DELAYS)
-            .await;
+            .await
+            && !late_delta.is_empty()
+        {
+            if let Some(resync) = event_resync(&event.kind, false) {
+                let _ = nudge.send(resync);
+            }
+            let enrich_engine = engine.clone();
+            let conversation_id = conversation_id.clone();
+            tokio::spawn(async move {
+                enrich_engine
+                    .enrich_conversation(&conversation_id, &mut late_delta)
+                    .await;
+            });
+        }
         if let Ok(records) = engine
             .store()
             .messages_by_id(conversation_id, std::slice::from_ref(message_id))
@@ -1881,6 +1893,12 @@ mod tests {
         )));
         assert!(!is_folder_not_found(&teams_core::Error::Folders(
             "HTTP 503: unavailable".into()
+        )));
+        assert!(!is_folder_not_found(&teams_core::Error::Folders(
+            "HTTP 404: null (csa); HTTP 503: unavailable".into()
+        )));
+        assert!(!is_folder_not_found(&teams_core::Error::Folders(
+            String::new()
         )));
         assert!(!is_folder_not_found(&teams_core::Error::Graph(
             graph::Error::Session(session::Error::Api {

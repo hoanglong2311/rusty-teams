@@ -269,9 +269,16 @@ async fn fetch_newer_messages_does_not_block_on_link_previews() {
         r#"<p><a href="https://example.com/">a link</a></p>"#,
     )]);
 
+    let mut events = engine.subscribe();
     let mut delta = engine.fetch_newer_messages(CHAT).await.unwrap();
     assert_eq!(delta.added.len(), 1);
     assert!(fake.link_page_calls.lock().unwrap().is_empty());
+    assert_eq!(
+        events.try_recv().unwrap(),
+        CoreEvent::MessagesChanged {
+            conversation_id: CHAT.to_owned(),
+        }
+    );
     assert_eq!(
         engine.open_conversation(CHAT).unwrap()[0].message_id,
         "m0001"
@@ -280,6 +287,12 @@ async fn fetch_newer_messages_does_not_block_on_link_previews() {
     gate.notify_one();
     engine.enrich_conversation(CHAT, &mut delta).await;
     assert_eq!(fake.link_page_calls.lock().unwrap().len(), 1);
+    assert!(
+        std::iter::from_fn(|| events.try_recv().ok()).any(|event| matches!(
+            event,
+            CoreEvent::MessagesChanged { conversation_id } if conversation_id == CHAT
+        ))
+    );
     assert_eq!(
         engine.open_conversation(CHAT).unwrap()[0].links_json,
         preview

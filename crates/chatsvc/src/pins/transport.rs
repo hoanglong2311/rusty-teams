@@ -29,9 +29,24 @@ impl SessionTransport {
     }
 }
 
-fn should_fallback_to_default_csa(original_url: &str, rewritten_url: &str) -> bool {
+fn should_fallback_to_default_csa(
+    original_url: &str,
+    rewritten_url: &str,
+    authz_origin: Option<&str>,
+) -> bool {
     if original_url == rewritten_url {
         return false;
+    }
+    if let Some(origin) = authz_origin {
+        let Ok(parsed_origin) = url::Url::parse(origin) else {
+            return false;
+        };
+        if parsed_origin.scheme() != "https"
+            || parsed_origin.host_str() != Some("teams.cloud.microsoft")
+            || parsed_origin.port().is_some()
+        {
+            return false;
+        }
     }
     let Some(rest) = original_url.strip_prefix(crate::endpoints::DEFAULT_CSA) else {
         return false;
@@ -50,15 +65,26 @@ fn should_fallback_to_default_csa(original_url: &str, rewritten_url: &str) -> bo
     {
         return false;
     }
-    // Never cross sovereign cloud regions (e.g. GCC/DoD) back to commercial emea.
-    if let Some(region) = parsed
-        .path()
+    // Fail closed: only allow commercial `/api/csa/<region>/...` paths on teams.cloud.microsoft,
+    // never crossing sovereign cloud regions (GCC, GCC High, DoD, China) back to commercial emea.
+    let lower_path = parsed.path().to_ascii_lowercase();
+    let Some(region) = lower_path
         .strip_prefix("/api/csa/")
         .and_then(|rest| rest.split('/').next())
-        && matches!(
-            region.to_ascii_lowercase().as_str(),
-            "gcc" | "usgov" | "dod" | "gcch" | "gcchigh"
-        )
+    else {
+        return false;
+    };
+    if region.is_empty()
+        || !region
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return false;
+    }
+    if region.starts_with("gcc")
+        || region.starts_with("usgov")
+        || region.starts_with("dod")
+        || matches!(region, "cn" | "china" | "gallatin" | "mooncake")
     {
         return false;
     }
@@ -67,10 +93,13 @@ fn should_fallback_to_default_csa(original_url: &str, rewritten_url: &str) -> bo
 
 impl CsaTransport for SessionTransport {
     async fn send(&self, request: Request) -> Result<ApiResponse> {
-        let rewritten = crate::endpoints::resolve(&self.session)
-            .await
-            .rewrite_request(request.clone());
-        let fallback_allowed = should_fallback_to_default_csa(&request.url, &rewritten.url);
+        let endpoints = crate::endpoints::resolve(&self.session).await;
+        let rewritten = endpoints.rewrite_request(request.clone());
+        let fallback_allowed = should_fallback_to_default_csa(
+            &request.url,
+            &rewritten.url,
+            endpoints.authz_origin.as_deref(),
+        );
         let mut answers = self.session.batch(&[rewritten], &self.scope).await?;
         let answer = answers.remove(0);
         if answer.status == 404 && fallback_allowed {
@@ -227,7 +256,11 @@ impl CsaTransport for SkypeTokenTransport {
     async fn send(&self, request: Request) -> Result<ApiResponse> {
         let endpoints = crate::endpoints::resolve(&self.session).await;
         let rewritten = endpoints.rewrite_request(request.clone());
-        let fallback_allowed = should_fallback_to_default_csa(&request.url, &rewritten.url);
+        let fallback_allowed = should_fallback_to_default_csa(
+            &request.url,
+            &rewritten.url,
+            endpoints.authz_origin.as_deref(),
+        );
         let answer = self.send_once(&endpoints, &rewritten).await?;
         if answer.status == 404 && fallback_allowed {
             log::debug!("csa: rewritten commercial URL returned 404, falling back to default CSA");
@@ -298,46 +331,79 @@ mod tests {
     fn commercial_csa_fallback_is_restricted_to_rewritten_commercial_teams_cloud_urls() {
         let default_url =
             "https://teams.cloud.microsoft/api/csa/emea/api/v1/teams/users/me/conversationFolders";
+        let commercial_origin = Some("https://teams.cloud.microsoft");
         // Rewritten commercial regional URL on teams.cloud.microsoft is eligible.
         assert!(should_fallback_to_default_csa(
             default_url,
-            "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams/users/me/conversationFolders"
+            "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams/users/me/conversationFolders",
+            commercial_origin,
         ));
         assert!(should_fallback_to_default_csa(
             default_url,
-            "https://teams.cloud.microsoft/api/csa/amer/api/v1/teams/users/me/conversationFolders"
+            "https://teams.cloud.microsoft/api/csa/amer/api/v1/teams/users/me/conversationFolders",
+            None,
         ));
         // Unchanged URL does not retry.
-        assert!(!should_fallback_to_default_csa(default_url, default_url));
-        // Sovereign clouds and legacy GCC Moderate host never fall back to commercial default.
         assert!(!should_fallback_to_default_csa(
             default_url,
-            "https://gov.teams.microsoft.us/api/csa/usgov/api/v1/teams/users/me/conversationFolders"
-        ));
-        assert!(!should_fallback_to_default_csa(
             default_url,
-            "https://dod.teams.microsoft.us/api/csa/dod/api/v1/teams/users/me/conversationFolders"
+            commercial_origin
         ));
-        assert!(!should_fallback_to_default_csa(
-            default_url,
-            "https://teams.microsoft.com/api/csa/gcc/api/v1/teams/users/me/conversationFolders"
-        ));
-        assert!(!should_fallback_to_default_csa(
-            default_url,
-            "https://teams.cloud.microsoft/api/csa/gcc/api/v1/teams/users/me/conversationFolders"
-        ));
-        assert!(!should_fallback_to_default_csa(
-            default_url,
-            "https://teams.cloud.microsoft/api/csa/usgov/api/v1/teams/users/me/conversationFolders"
-        ));
-        // Non-CSA URLs are never eligible.
+        // Sovereign clouds, mixed-case/encoded paths, non-CSA paths, and sovereign authz origins
+        // never fall back to commercial default.
+        for (rewritten, origin) in [
+            (
+                "https://gov.teams.microsoft.us/api/csa/usgov/api/v1/teams/users/me/conversationFolders",
+                Some("https://gov.teams.microsoft.us"),
+            ),
+            (
+                "https://dod.teams.microsoft.us/api/csa/dod/api/v1/teams/users/me/conversationFolders",
+                Some("https://dod.teams.microsoft.us"),
+            ),
+            (
+                "https://teams.microsoft.com/api/csa/gcc/api/v1/teams/users/me/conversationFolders",
+                Some("https://teams.microsoft.com"),
+            ),
+            (
+                "https://teams.cloud.microsoft/api/csa/gcc/api/v1/teams/users/me/conversationFolders",
+                commercial_origin,
+            ),
+            (
+                "https://teams.cloud.microsoft/API/CSA/gcc-high/api/v1/teams/users/me/conversationFolders",
+                commercial_origin,
+            ),
+            (
+                "https://teams.cloud.microsoft/api/csa/usgov-dod/api/v1/teams/users/me/conversationFolders",
+                commercial_origin,
+            ),
+            (
+                "https://teams.cloud.microsoft/api/csa/%67cc/api/v1/teams/users/me/conversationFolders",
+                commercial_origin,
+            ),
+            (
+                "https://teams.cloud.microsoft/api/other/apac/api/v1/teams/users/me/conversationFolders",
+                commercial_origin,
+            ),
+            (
+                "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams/users/me/conversationFolders",
+                Some("https://gov.teams.microsoft.us"),
+            ),
+        ] {
+            assert!(
+                !should_fallback_to_default_csa(default_url, rewritten, origin),
+                "expected fallback disabled for ({rewritten}, {origin:?})"
+            );
+        }
+        // Non-CSA original URLs are never eligible.
         assert!(!should_fallback_to_default_csa(
             "https://teams.cloud.microsoft/api/mt/emea/beta/users/tenants",
-            "https://teams.cloud.microsoft/api/mt/part/apac-01/beta/users/tenants"
+            "https://teams.cloud.microsoft/api/mt/part/apac-01/beta/users/tenants",
+            commercial_origin,
         ));
         assert!(!should_fallback_to_default_csa(
             "https://teams.cloud.microsoft/api/nss/emea/v1/me/notificationSettings",
-            "https://teams.cloud.microsoft/api/nss/apac/v1/me/notificationSettings"
+            "https://teams.cloud.microsoft/api/nss/apac/v1/me/notificationSettings",
+            commercial_origin,
         ));
     }
 }

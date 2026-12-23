@@ -314,7 +314,7 @@ impl<R: Remote> SyncEngine<R> {
                 break;
             }
             tokio::time::sleep(*delay).await;
-            delta.merge(self.fetch_newer(conversation_id).await?);
+            delta.merge(self.fetch_newer_messages(conversation_id).await?);
         }
         Ok(delta)
     }
