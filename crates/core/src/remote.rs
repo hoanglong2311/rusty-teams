@@ -347,6 +347,10 @@ pub trait Remote {
         Err(Error::Unsupported("profile cards"))
     }
 
+    async fn direct_report_counts(&self, _user_ids: &[String]) -> Result<Vec<Option<usize>>> {
+        Err(Error::Unsupported("the organization"))
+    }
+
     async fn bot_profiles(&self, _bot_ids: &[String]) -> Result<Vec<BotProfile>> {
         Err(Error::Unsupported("bot profiles"))
     }
@@ -1339,6 +1343,10 @@ impl Remote for Graph {
 
     async fn person_profile(&self, user_id: &str) -> Result<PersonProfile> {
         crate::profile::load_profile(self, user_id).await
+    }
+
+    async fn direct_report_counts(&self, user_ids: &[String]) -> Result<Vec<Option<usize>>> {
+        Ok(Graph::direct_report_counts(self, user_ids).await?)
     }
 
     async fn bot_profiles(&self, bot_ids: &[String]) -> Result<Vec<BotProfile>> {

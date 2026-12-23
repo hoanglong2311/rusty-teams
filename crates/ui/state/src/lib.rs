@@ -43,6 +43,7 @@ pub mod message_actions;
 pub mod notice;
 pub mod notify;
 pub mod org_actions;
+pub mod org_office;
 pub mod org_watch;
 pub mod outbox;
 pub mod outgoing;

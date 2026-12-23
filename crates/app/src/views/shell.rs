@@ -26,6 +26,7 @@ use super::forward_dialog::{ForwardDialog, ForwardDialogEvent};
 use super::lightbox::Lightbox;
 use super::manage_team_page::ManageTeamPage;
 use super::notice_toast::NoticeToasts;
+use super::org_office::{OrgOfficeEvent, OrgOfficeView};
 use super::profile_card::{ProfileCard, ProfileCardEvent};
 use super::quick_view_pane::{QuickViewEvent, QuickViewPane};
 use super::rail::RailView;
@@ -308,6 +309,7 @@ pub struct AppShell {
     agent_dialog: Option<Entity<StartDialog>>,
     settings_dialog: Option<Entity<SettingsDialog>>,
     profile_card: Option<Entity<ProfileCard>>,
+    org_office: Option<Entity<OrgOfficeView>>,
     xmas: Entity<super::xmas::XmasOverlay>,
     focus_handle: FocusHandle,
     open_target: Option<OpenTarget>,
@@ -360,6 +362,7 @@ fn shell_event(event: &AppEvent) -> bool {
             | AppEvent::Calendar(_)
             | AppEvent::Settings(_)
             | AppEvent::Profile
+            | AppEvent::OrgOffice(_)
             | AppEvent::Ring
             | AppEvent::MissedCall(_)
             | AppEvent::MeetingReminder
@@ -609,6 +612,9 @@ impl AppShell {
                 if matches!(event, AppEvent::Profile) {
                     this.open_profile_card(window, cx);
                 }
+                if let AppEvent::OrgOffice(person) = event {
+                    this.show_org_office(person.clone(), window, cx);
+                }
                 if shell_event(event) {
                     cx.notify();
                 }
@@ -702,6 +708,7 @@ impl AppShell {
             agent_dialog: None,
             settings_dialog: None,
             profile_card: None,
+            org_office: None,
             xmas: cx.new(super::xmas::XmasOverlay::new),
             focus_handle,
             open_target,
@@ -1334,6 +1341,35 @@ impl AppShell {
         cx.notify();
     }
 
+    fn show_org_office(
+        &mut self,
+        person: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(person) = person else {
+            if self.org_office.take().is_some() {
+                self.restore_focus(window, cx);
+                cx.notify();
+            }
+            return;
+        };
+        if let Some(office) = &self.org_office {
+            office.update(cx, |office, cx| office.show(person, cx));
+            return;
+        }
+        let app = self.state.clone();
+        let office = cx.new(|cx| OrgOfficeView::new(app, person, window, cx));
+        cx.subscribe_in(
+            &office,
+            window,
+            |this, _, _: &OrgOfficeEvent, window, cx| this.show_org_office(None, window, cx),
+        )
+        .detach();
+        self.org_office = Some(office);
+        cx.notify();
+    }
+
     fn open_lightbox(
         &mut self,
         target: WindowId,
@@ -1407,7 +1443,10 @@ impl AppShell {
                 let handle = lightbox.focus_handle(cx);
                 window.focus(&handle, cx)
             }
-            None => window.focus(&self.focus_handle, cx),
+            None => match &self.org_office {
+                Some(office) => window.focus(&office.focus_handle(cx), cx),
+                None => window.focus(&self.focus_handle, cx),
+            },
         }
     }
 
@@ -1614,6 +1653,7 @@ impl Render for AppShell {
             self.shortcuts_dialog.is_some(),
             self.agent_dialog.is_some(),
             self.settings_dialog.is_some(),
+            self.org_office.is_some(),
         ]
         .into_iter()
         .filter(|open| *open)
@@ -2027,6 +2067,7 @@ impl Render for AppShell {
             .children(self.shortcuts_dialog.clone())
             .children(self.agent_dialog.clone())
             .children(self.settings_dialog.clone())
+            .children(self.org_office.clone())
             .children(self.profile_card.clone())
             .child(crate::frame_log::probe("last"))
     }

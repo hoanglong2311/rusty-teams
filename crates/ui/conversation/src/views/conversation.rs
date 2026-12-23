@@ -1280,6 +1280,7 @@ impl ConversationView {
             | AppEvent::CaptionsEnded { .. }
             | AppEvent::Settings(_)
             | AppEvent::Profile
+            | AppEvent::OrgOffice(_)
             | AppEvent::CallHistory
             | AppEvent::CustomEmoji
             | AppEvent::Ring
