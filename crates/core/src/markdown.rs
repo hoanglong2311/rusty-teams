@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use chatsvc::graph_events::unescape;
@@ -30,6 +30,44 @@ static MENTION_ID_ATTR: LazyLock<Regex> = LazyLock::new(|| {
 /// The name length `MENTION` accepts.
 const MAX_MENTION_NAME: usize = 100;
 const LIST_MARKER: &str = "- ";
+
+/// Find the closing delimiter of a nonempty Markdown link destination.
+pub(crate) fn link_destination_end(
+    characters: impl Iterator<Item = (usize, char)>,
+) -> Option<usize> {
+    let mut depth = 0;
+    for (index, character) in characters {
+        match character {
+            '(' => depth += 1,
+            ')' if depth == 0 => return (index > 0).then_some(index),
+            ')' => depth -= 1,
+            character if character.is_whitespace() => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Match parentheses within each non-whitespace run once, even when destinations are incomplete.
+pub(crate) fn link_closes(
+    characters: impl DoubleEndedIterator<Item = (usize, char)>,
+) -> HashMap<usize, usize> {
+    let mut closes = HashMap::new();
+    let mut stack = Vec::new();
+    for (index, character) in characters.rev() {
+        match character {
+            ')' => stack.push(index),
+            '(' => {
+                if let Some(close) = stack.pop() {
+                    closes.insert(index, close);
+                }
+            }
+            character if character.is_whitespace() => stack.clear(),
+            _ => {}
+        }
+    }
+    closes
+}
 
 pub fn escape_html(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -213,6 +251,7 @@ fn inline_markdown(text: &str, dialect: Dialect) -> String {
 }
 
 fn replace_markdown_links(text: &str) -> String {
+    let closes = link_closes(text.char_indices());
     let mut out = String::with_capacity(text.len());
     let mut index = 0;
     while index < text.len() {
@@ -225,7 +264,7 @@ fn replace_markdown_links(text: &str) -> String {
             continue;
         }
         if text.as_bytes()[index] == b'['
-            && let Some((label_end, url_start, url_end)) = parse_bracket_link(text, index)
+            && let Some((label_end, url_start, url_end)) = parse_bracket_link(text, index, &closes)
         {
             out.push_str("<a href=\"");
             out.push_str(&text[url_start..url_end]);
@@ -242,11 +281,15 @@ fn replace_markdown_links(text: &str) -> String {
     out
 }
 
-fn parse_bracket_link(text: &str, open: usize) -> Option<(usize, usize, usize)> {
+fn parse_bracket_link(
+    text: &str,
+    open: usize,
+    closes: &HashMap<usize, usize>,
+) -> Option<(usize, usize, usize)> {
     let mut depth = 0usize;
     let mut label_end = None;
     for (offset, ch) in text[open..].char_indices() {
-        if ch == '\n' || text[open + offset..].starts_with("<br>") {
+        if ch == '\n' {
             return None;
         }
         match ch {
@@ -266,21 +309,17 @@ fn parse_bracket_link(text: &str, open: usize) -> Option<(usize, usize, usize)> 
         return None;
     }
     let after_label = &text[label_end + 1..];
-    if !after_label.starts_with("(https://") && !after_label.starts_with("(http://") {
+    let scheme_len = if after_label.starts_with("(https://") {
+        "https://".len()
+    } else if after_label.starts_with("(http://") {
+        "http://".len()
+    } else {
+        return None;
+    };
+    let url_start = label_end + 2;
+    let &url_end = closes.get(&(url_start - 1))?;
+    if url_end <= url_start + scheme_len || text[url_start..url_end].contains(['<', '>']) {
         return None;
     }
-    let url_start = label_end + 2;
-    let url_tail = &text[url_start..];
-    let mut url_rel_end = None;
-    for (offset, ch) in url_tail.char_indices() {
-        if ch.is_whitespace() || ch == '<' || ch == '>' {
-            return None;
-        }
-        if ch == ')' {
-            url_rel_end = Some(offset);
-            break;
-        }
-    }
-    let url_rel_end = url_rel_end?;
-    Some((label_end, url_start, url_start + url_rel_end))
+    Some((label_end, url_start, url_end))
 }
