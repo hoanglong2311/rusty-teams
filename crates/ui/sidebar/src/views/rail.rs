@@ -4,7 +4,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::shortcuts::keys_for_label;
-use super::sidebar::{SidebarTab, SidebarView};
+use super::sidebar::{SidebarTab, SidebarView, tet_in_season};
 use super::widgets::{RAIL_BADGE, badge_pill, filled_icon, icon};
 use crate::activity_center::ActivityCenter;
 use crate::agents::{AgentRuns, runs_handle};
@@ -105,13 +105,6 @@ fn rail_items(
     if !calls {
         items.retain(|item| item.tab != SidebarTab::Calls);
     }
-    items.push(RailItem {
-        tab: SidebarTab::Tet,
-        label: "Tết 2027".to_owned(),
-        shortcut_label: "",
-        icon: IconName::Gift,
-        badge: RailBadge::None,
-    });
     if let Some(running) = agents_running {
         items.push(RailItem {
             tab: SidebarTab::Agents,
@@ -299,7 +292,7 @@ impl Render for RailView {
         } else {
             None
         };
-        let items = rail_items(
+        let mut items = rail_items(
             activity_unread,
             unread_chats as usize,
             channel_dot,
@@ -308,6 +301,22 @@ impl Render for RailView {
             calls,
             agents,
         );
+        if tet_in_season(chrono::Utc::now()) {
+            let before_agents = items
+                .iter()
+                .position(|item| item.tab == SidebarTab::Agents)
+                .unwrap_or(items.len());
+            items.insert(
+                before_agents,
+                RailItem {
+                    tab: SidebarTab::Tet,
+                    label: SidebarTab::Tet.title(),
+                    shortcut_label: "",
+                    icon: IconName::Gift,
+                    badge: RailBadge::None,
+                },
+            );
+        }
         v_flex()
             .debug_selector(|| "shell/islands/rail".into())
             .w(px(RAIL_WIDTH))
@@ -343,8 +352,7 @@ mod tests {
                 SidebarTab::Chats,
                 SidebarTab::Channels,
                 SidebarTab::Calendar,
-                SidebarTab::Calls,
-                SidebarTab::Tet
+                SidebarTab::Calls
             ]
         );
     }
@@ -377,10 +385,7 @@ mod tests {
             .iter()
             .map(|item| item.tab)
             .collect();
-        assert_eq!(
-            tabs,
-            [SidebarTab::Activity, SidebarTab::Chats, SidebarTab::Tet]
-        );
+        assert_eq!(tabs, [SidebarTab::Activity, SidebarTab::Chats]);
     }
 
     #[test]
@@ -392,21 +397,21 @@ mod tests {
             .map(|item| item.tab)
             .collect();
         assert!(!tabs.contains(&SidebarTab::Calendar));
-        assert_eq!(tabs.len(), 5);
+        assert_eq!(tabs.len(), 4);
     }
 
     #[test]
     fn agents_comes_last_and_only_when_actions_exist() {
         let _guard = crate::i18n::locale_test_lock();
         apply_locale("en");
-        assert_eq!(rail_items(0, 0, false, true, true, true, None).len(), 6);
+        assert_eq!(rail_items(0, 0, false, true, true, true, None).len(), 5);
         let with_agents = rail_items(0, 0, false, true, true, true, Some(2));
-        assert_eq!(with_agents.len(), 7);
-        assert_eq!(with_agents[6].tab, SidebarTab::Agents);
-        assert_eq!(with_agents[6].label, tr("rail.agents"));
-        assert_eq!(with_agents[6].badge, RailBadge::Count(2));
+        assert_eq!(with_agents.len(), 6);
+        assert_eq!(with_agents[5].tab, SidebarTab::Agents);
+        assert_eq!(with_agents[5].label, tr("rail.agents"));
+        assert_eq!(with_agents[5].badge, RailBadge::Count(2));
         assert_eq!(
-            rail_items(0, 0, false, true, true, true, Some(0))[6].badge,
+            rail_items(0, 0, false, true, true, true, Some(0))[5].badge,
             RailBadge::None
         );
     }
@@ -450,7 +455,6 @@ mod tests {
                     format!("{} ({modifier}+3)", tr("rail.teams")),
                     format!("{} ({modifier}+{shift}+4)", tr("rail.calendar")),
                     format!("{} ({modifier}+5)", tr("rail.calls")),
-                    "Tết 2027".to_owned(),
                     format!("{} ({modifier}+6)", tr("rail.agents")),
                 ]
             );

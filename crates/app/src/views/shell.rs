@@ -401,8 +401,11 @@ impl AppShell {
         }
     }
 
-    fn leave_calendar_on_selection(&mut self, cx: &mut Context<Self>) {
-        if self.sidebar.read(cx).tab() != SidebarTab::Calendar {
+    fn leave_covering_tab_on_selection(&mut self, cx: &mut Context<Self>) {
+        if !matches!(
+            self.sidebar.read(cx).tab(),
+            SidebarTab::Calendar | SidebarTab::Tet
+        ) {
             return;
         }
         let selection = self.state.read(cx).selection.clone();
@@ -579,11 +582,11 @@ impl AppShell {
                 }
                 if matches!(event, AppEvent::Selection) {
                     this.save_view_soon(cx);
-                    this.leave_calendar_on_selection(cx);
+                    this.leave_covering_tab_on_selection(cx);
                     this.reopen_restored_thread(window, cx);
                 }
                 if matches!(event, AppEvent::Jump) {
-                    this.leave_calendar_on_selection(cx);
+                    this.leave_covering_tab_on_selection(cx);
                 }
                 if matches!(event, AppEvent::Forward) {
                     this.open_forward_dialog(window, cx);

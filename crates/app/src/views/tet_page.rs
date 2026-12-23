@@ -13,9 +13,11 @@ use crate::theme;
 const TET_RFC3339: &str = "2027-02-06T00:00:00+07:00";
 /// The one before it, where the progress bar starts.
 const PREVIOUS_TET_RFC3339: &str = "2026-02-17T00:00:00+07:00";
-const TICK_IDLE: Duration = Duration::from_secs(1);
 const TICK_FX: Duration = Duration::from_millis(33);
 const COPIED_RESET: Duration = Duration::from_millis(1_400);
+
+/// Fits the two buttons of the poem card side by side.
+const CARD_MIN_WIDTH: f32 = 250.;
 
 const CRIMSON_START: u32 = 0x5d1119;
 const CRIMSON_END: u32 = 0x8f1a24;
@@ -201,16 +203,24 @@ impl TetPage {
                 let next = this.update(cx, |page, cx| {
                     page.step_fx();
                     cx.notify();
-                    if page.particles.is_empty() {
-                        TICK_IDLE
-                    } else {
-                        TICK_FX
-                    }
+                    page.next_tick(Utc::now().timestamp_millis())
                 });
-                let Ok(wait) = next else { break };
+                let Ok(Some(wait)) = next else { break };
                 cx.background_executor().timer(wait).await;
             }
         }));
+    }
+
+    /// Lands on the next whole second of the countdown. Nothing moves once Tết is here.
+    fn next_tick(&self, now_ms: i64) -> Option<Duration> {
+        if !self.particles.is_empty() {
+            return Some(TICK_FX);
+        }
+        let left_ms = self.target_ms - now_ms;
+        if left_ms > 0 {
+            return Some(Duration::from_millis((left_ms % 1_000) as u64 + 1));
+        }
+        self.copied_until.map(|_| COPIED_RESET)
     }
 
     fn launch_fireworks(&mut self, bursts: usize, cx: &mut Context<Self>) {
@@ -323,7 +333,8 @@ impl Render for TetPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now_ms = Utc::now().timestamp_millis();
         let parts = remaining_parts(now_ms, self.target_ms);
-        if parts.is_none() && !self.celebrated {
+        let tet_is_here = parts.is_none();
+        if tet_is_here && !self.celebrated {
             self.celebrated = true;
             self.launch_fireworks(4, cx);
         }
@@ -340,6 +351,7 @@ impl Render for TetPage {
             .child(
                 h_flex()
                     .min_w_0()
+                    .overflow_hidden()
                     .items_center()
                     .gap(px(10.))
                     .child(
@@ -359,33 +371,45 @@ impl Render for TetPage {
                             .bg(Hsla::from(rgb(GOLD)).opacity(0.16))
                             .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(GOLD_SOFT))
-                            .child("Sắp được nghỉ Tết rồi mấy ní ơi!! 🎉"),
+                            .text_color(theme::accent_text())
+                            .child(if tet_is_here {
+                                "Nghỉ Tết rồi mấy ní ơi!! 🎉"
+                            } else {
+                                "Sắp được nghỉ Tết rồi mấy ní ơi!! 🎉"
+                            }),
                     ),
             )
-            .child(
-                h_flex().flex_none().items_center().gap(px(6.)).child(
-                    div()
-                        .id("tet-btn-fireworks")
-                        .flex_none()
-                        .ml(px(4.))
-                        .px(px(13.))
-                        .py(px(6.))
-                        .rounded(px(8.))
-                        .cursor_pointer()
-                        .bg(linear_gradient(
-                            135.,
-                            linear_color_stop(rgb(GOLD), 0.),
-                            linear_color_stop(rgb(GOLD_DARK), 1.),
-                        ))
-                        .text_size(px(12.5))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(GOLD_INK))
-                        .hover(|btn| btn.opacity(0.92))
-                        .on_click(cx.listener(|this, _, _, cx| this.launch_fireworks(3, cx)))
-                        .child("🎆 Bắn pháo hoa"),
-                ),
-            );
+            .child(h_flex().flex_none().items_center().gap(px(6.)).when(
+                !cx.reduce_motion(),
+                |row| {
+                    row.child(
+                        div()
+                            .id("tet-btn-fireworks")
+                            .focusable()
+                            .tab_stop(true)
+                            .role(Role::Button)
+                            .aria_label("Bắn pháo hoa")
+                            .focus_visible(|btn| btn.opacity(0.8))
+                            .flex_none()
+                            .ml(px(4.))
+                            .px(px(13.))
+                            .py(px(6.))
+                            .rounded(px(8.))
+                            .cursor_pointer()
+                            .bg(linear_gradient(
+                                135.,
+                                linear_color_stop(rgb(GOLD), 0.),
+                                linear_color_stop(rgb(GOLD_DARK), 1.),
+                            ))
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(GOLD_INK))
+                            .hover(|btn| btn.opacity(0.92))
+                            .on_click(cx.listener(|this, _, _, cx| this.launch_fireworks(3, cx)))
+                            .child("🎆 Bắn pháo hoa"),
+                    )
+                },
+            ));
 
         let hero_body = match parts {
             None => v_flex()
@@ -517,7 +541,7 @@ impl Render for TetPage {
                     .text_size(px(11.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(GOLD_SOFT))
-                    .child("🐐 NĂM CON DÊ 2027 · NHẢY TỚI TẾT NÀO"),
+                    .child("🐐 NĂM CON DÊ 2027"),
             )
             .child(
                 div()
@@ -525,21 +549,29 @@ impl Render for TetPage {
                     .text_size(px(26.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(CREAM))
-                    .child("Còn bao lâu nữa tới Giao Thừa nè?"),
+                    .child(if tet_is_here {
+                        "Tết tới thiệt rồi nè!"
+                    } else {
+                        "Còn bao lâu nữa tới Giao Thừa nè?"
+                    }),
             )
             .child(
                 div()
                     .mb(px(14.))
                     .text_size(px(13.5))
                     .text_color(Hsla::from(rgb(CREAM)).opacity(0.8))
-                    .child("Mùng 1 là Thứ Bảy 06/02/2027 đó, ráng cày nốt mấy hôm rồi xõa nha!"),
+                    .child(if tet_is_here {
+                        "Mùng 1 là Thứ Bảy 06/02/2027, xõa thôi chớ còn chờ gì nữa!"
+                    } else {
+                        "Mùng 1 là Thứ Bảy 06/02/2027 đó, ráng cày nốt mấy hôm rồi xõa nha!"
+                    }),
             )
             .child(hero_body);
 
         let milestones_card =
             v_flex()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(CARD_MIN_WIDTH))
                 .p(px(16.))
                 .gap(px(10.))
                 .rounded(px(12.))
@@ -557,12 +589,12 @@ impl Render for TetPage {
                         .children(MILESTONES.iter().enumerate().map(
                             |(i, (name, date, highlight))| {
                                 let name_color = if *highlight {
-                                    Hsla::from(rgb(GOLD_SOFT))
+                                    theme::accent_text()
                                 } else {
                                     theme::text_soft()
                                 };
                                 let date_color = if *highlight {
-                                    Hsla::from(rgb(GOLD_SOFT))
+                                    theme::accent_text()
                                 } else {
                                     theme::text_muted()
                                 };
@@ -604,8 +636,9 @@ impl Render for TetPage {
         let current_wish = WISHES[self.wish_index];
         let is_copied = self.copied_until.is_some();
         let wish_card = v_flex()
+            .debug_selector(|| "shell/islands/main/tet/poem".into())
             .flex_1()
-            .min_w_0()
+            .min_w(px(CARD_MIN_WIDTH))
             .p(px(16.))
             .gap(px(10.))
             .rounded(px(12.))
@@ -628,6 +661,11 @@ impl Render for TetPage {
                     .child(
                         div()
                             .id("tet-btn-next-wish")
+                            .focusable()
+                            .tab_stop(true)
+                            .role(Role::Button)
+                            .aria_label("Bài khác đi")
+                            .focus_visible(|btn| btn.opacity(0.8))
                             .flex_none()
                             .px(px(12.))
                             .py(px(6.))
@@ -648,6 +686,12 @@ impl Render for TetPage {
                     .child(
                         div()
                             .id("tet-btn-copy-wish")
+                            .debug_selector(|| "shell/islands/main/tet/poem/copy".into())
+                            .focusable()
+                            .tab_stop(true)
+                            .role(Role::Button)
+                            .aria_label("Copy")
+                            .focus_visible(|btn| btn.opacity(0.8))
                             .flex_none()
                             .px(px(12.))
                             .py(px(6.))
@@ -663,7 +707,7 @@ impl Render for TetPage {
                                     WISHES[this.wish_index].to_owned(),
                                 ));
                                 this.copied_until = Some(Instant::now() + COPIED_RESET);
-                                cx.notify();
+                                this.start_ticker(cx);
                             }))
                             .child(if is_copied {
                                 "Đã copy! 🎉"
@@ -682,7 +726,7 @@ impl Render for TetPage {
         };
         let fortune_card = v_flex()
             .flex_1()
-            .min_w_0()
+            .min_w(px(CARD_MIN_WIDTH))
             .p(px(16.))
             .gap(px(10.))
             .rounded(px(12.))
@@ -705,7 +749,7 @@ impl Render for TetPage {
                         div()
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(GOLD_SOFT))
+                            .text_color(theme::accent_text())
                             .child(fortune_rank),
                     )
                     .child(Self::poem_lines(fortune_text, theme::text())),
@@ -713,6 +757,11 @@ impl Render for TetPage {
             .child(
                 div()
                     .id("tet-btn-fortune")
+                    .focusable()
+                    .tab_stop(true)
+                    .role(Role::Button)
+                    .aria_label("Lắc quẻ liền tay")
+                    .focus_visible(|btn| btn.opacity(0.8))
                     .flex_none()
                     .self_start()
                     .px(px(12.))
@@ -734,6 +783,7 @@ impl Render for TetPage {
 
         let info_grid = h_flex()
             .w_full()
+            .flex_wrap()
             .gap(px(14.))
             .items_stretch()
             .child(milestones_card)

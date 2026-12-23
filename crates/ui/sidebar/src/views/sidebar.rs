@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Local, Utc};
+use chrono::{DateTime, Local, TimeZone as _, Utc};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
@@ -123,7 +123,7 @@ pub enum SidebarTab {
 }
 
 impl SidebarTab {
-    fn title(self) -> String {
+    pub(super) fn title(self) -> String {
         match self {
             SidebarTab::Activity => tr("rail.activity"),
             SidebarTab::Chats => tr("rail.chat"),
@@ -161,6 +161,14 @@ impl SidebarTab {
         .into_iter()
         .find(|tab| tab.key() == key)
     }
+}
+
+/// The Tết 2027 tab leaves after the first full moon of the lunar year, 20 February in Vietnam.
+pub fn tet_in_season(now: DateTime<Utc>) -> bool {
+    now < Utc
+        .with_ymd_and_hms(2027, 2, 20, 17, 0, 0)
+        .single()
+        .unwrap_or_default()
 }
 
 pub fn chat_row_selector(chat_id: &str) -> String {
@@ -624,7 +632,8 @@ impl SidebarView {
             SidebarTab::Calendar => state.calendar_available(),
             SidebarTab::Channels => state.mode.capabilities().teams_and_channels,
             SidebarTab::Calls => state.mode.capabilities().calls(),
-            SidebarTab::Activity | SidebarTab::Chats | SidebarTab::Tet => true,
+            SidebarTab::Tet => tet_in_season(Utc::now()),
+            SidebarTab::Activity | SidebarTab::Chats => true,
         }
     }
 
