@@ -588,10 +588,12 @@ impl AppShell {
                 if matches!(event, AppEvent::Selection) {
                     this.save_view_soon(cx);
                     this.leave_covering_tab_on_selection(cx);
+                    this.show_org_office(None, window, cx);
                     this.reopen_restored_thread(window, cx);
                 }
                 if matches!(event, AppEvent::Jump) {
                     this.leave_covering_tab_on_selection(cx);
+                    this.show_org_office(None, window, cx);
                 }
                 if matches!(event, AppEvent::Forward) {
                     this.open_forward_dialog(window, cx);
@@ -1115,6 +1117,7 @@ impl AppShell {
                             .update(cx, |state, cx| state.select(selection, cx));
                         // Picking the chat that is already open changes no selection.
                         this.leave_covering_tab_on_selection(cx);
+                        this.show_org_office(None, window, cx);
                     }
                     SwitcherEvent::PickMessage(jump) => {
                         this.state
@@ -1354,6 +1357,10 @@ impl AppShell {
             }
             return;
         };
+        // The card can sit in a chat window of its own.
+        if !window.is_window_active() {
+            window.activate_window();
+        }
         if let Some(office) = &self.org_office {
             office.update(cx, |office, cx| office.show(person, cx));
             return;
@@ -1814,6 +1821,7 @@ impl Render for AppShell {
                 this.toggle_switcher("", window, cx);
             }))
             .on_action(cx.listener(|this, _: &NewChat, window, cx| {
+                this.show_org_office(None, window, cx);
                 this.close_lightbox(window, cx);
                 this.state.update(cx, |state, cx| state.start_new_chat(cx));
             }))
@@ -2057,6 +2065,7 @@ impl Render for AppShell {
                 )
             })
             .children(splash)
+            .children(self.org_office.clone())
             .children(self.email_prompt.clone())
             .children(self.lightbox.clone())
             .children(self.switcher.clone())
@@ -2067,7 +2076,6 @@ impl Render for AppShell {
             .children(self.shortcuts_dialog.clone())
             .children(self.agent_dialog.clone())
             .children(self.settings_dialog.clone())
-            .children(self.org_office.clone())
             .children(self.profile_card.clone())
             .child(crate::frame_log::probe("last"))
     }
