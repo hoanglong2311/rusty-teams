@@ -618,6 +618,9 @@ impl BrowserHost {
             };
             match &outcome {
                 Ok(()) => {
+                    if !supervisor_browser.is_visible_managed() {
+                        hide_park.touch_background();
+                    }
                     host.publish_sign_in(sign_in_after_browser_ready(
                         supervisor_browser.is_visible_managed(),
                     ));

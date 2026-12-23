@@ -230,6 +230,8 @@ impl ConversationView {
             excerpt,
             scheduled: Some(draft.send_at),
             post: false,
+            preserved_media: Vec::new(),
+            removed_media: Vec::new(),
         });
         self.show_main_composer(cx);
         self.composer

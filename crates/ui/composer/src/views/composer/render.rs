@@ -326,6 +326,89 @@ impl Composer {
                 ),
         )
     }
+    pub(super) fn render_edit_media_strip(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let edit = self.editing.as_ref()?;
+        if edit.preserved_media.is_empty() {
+            return None;
+        }
+        let directory = &self.app.read(cx).directory;
+        let tiles: Vec<AnyElement> = edit
+            .preserved_media
+            .iter()
+            .map(|item| {
+                let item_index = item.index;
+                let cached = (!item.is_video)
+                    .then(|| directory.image(&item.src).map(|entry| entry.path.clone()))
+                    .flatten();
+                let preview: AnyElement = match cached {
+                    Some(path) => img(path)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .rounded(px(8.))
+                        .into_any_element(),
+                    None => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon(
+                            if item.is_video {
+                                IconName::Video
+                            } else {
+                                IconName::Image
+                            },
+                            20.,
+                            theme::text_muted(),
+                        ))
+                        .into_any_element(),
+                };
+                div()
+                    .id(SharedString::from(format!("edit-media-{item_index}")))
+                    .relative()
+                    .size(px(52.))
+                    .flex_none()
+                    .rounded(px(8.))
+                    .bg(theme::surface_raised())
+                    .border_1()
+                    .border_color(theme::border())
+                    .overflow_hidden()
+                    .child(preview)
+                    .child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "edit-media-remove-{item_index}"
+                            )))
+                            .absolute()
+                            .top(px(2.))
+                            .right(px(2.))
+                            .size(px(18.))
+                            .rounded_full()
+                            .bg(theme::popup())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|button| button.bg(theme::popup_hover()))
+                            .child(icon(IconName::Close, 11., theme::text()))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.remove_edit_media(item_index, cx);
+                            })),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .gap(px(8.))
+                .px(px(12.))
+                .pt(px(8.))
+                .children(tiles),
+        )
+    }
+
     pub(super) fn render_reply_strip(&self, cx: &mut Context<Self>) -> Option<Div> {
         let reply = self.reply.as_ref()?;
         Some(
@@ -1110,6 +1193,7 @@ impl Render for Composer {
                             .children(post_header)
                             .children(format_bar)
                             .children(self.render_importance_label(cx))
+                            .children(self.render_edit_media_strip(cx))
                             .children(tray)
                             .child(
                                 h_flex()

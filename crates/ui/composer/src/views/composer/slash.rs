@@ -25,6 +25,7 @@ pub const NO_RESULTS: &str = "composer.slash.no_results";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlashCommand {
+    Agent,
     Presence(ForcedKind),
     ResetPresence,
     Goto,
@@ -42,10 +43,12 @@ pub struct SlashContext {
     pub notes: bool,
     pub group: bool,
     pub muted: bool,
+    pub agents: bool,
 }
 
 impl SlashCommand {
-    pub const ALL: [SlashCommand; 14] = [
+    pub const ALL: [SlashCommand; 15] = [
+        SlashCommand::Agent,
         SlashCommand::Presence(ForcedKind::Available),
         SlashCommand::Presence(ForcedKind::Away),
         SlashCommand::Presence(ForcedKind::BeRightBack),
@@ -64,6 +67,7 @@ impl SlashCommand {
 
     pub fn name(self) -> &'static str {
         match self {
+            SlashCommand::Agent => "agent",
             SlashCommand::Presence(ForcedKind::Available) => "available",
             SlashCommand::Presence(ForcedKind::Away) => "away",
             SlashCommand::Presence(ForcedKind::BeRightBack) => "brb",
@@ -83,6 +87,7 @@ impl SlashCommand {
 
     pub fn description(self) -> String {
         tr(match self {
+            SlashCommand::Agent => "rail.agents",
             SlashCommand::Presence(ForcedKind::Available) => "composer.slash.desc_available",
             SlashCommand::Presence(ForcedKind::Away) => "composer.slash.desc_away",
             SlashCommand::Presence(ForcedKind::BeRightBack) => "composer.slash.desc_brb",
@@ -115,6 +120,7 @@ impl SlashCommand {
 
     fn available_in(self, context: SlashContext) -> bool {
         match self {
+            SlashCommand::Agent => context.agents,
             SlashCommand::LeaveChat => context.chat && context.group,
             SlashCommand::Mute => context.chat && !context.notes && !context.muted,
             SlashCommand::Unmute => context.chat && !context.notes && context.muted,
@@ -163,10 +169,43 @@ pub fn matching(query: &str, context: SlashContext) -> Vec<SlashCommand> {
     starts.chain(contains).chain(described).copied().collect()
 }
 
+/// Matches `/agent <filter>` while the caret is at the end of the first line after `/agent `.
+pub fn active_agent_query(value: &str, cursor: usize) -> Option<(Range<usize>, String)> {
+    if cursor == 0 || cursor > value.len() {
+        return None;
+    }
+    let line_end = value.find('\n').unwrap_or(value.len());
+    if cursor != line_end {
+        return None;
+    }
+    let prefix = value.get(..cursor)?;
+    if !prefix
+        .get(..7)
+        .is_some_and(|head| head.eq_ignore_ascii_case("/agent "))
+    {
+        return None;
+    }
+    let rest = &prefix[7..];
+    Some((0..cursor, rest.trim().to_lowercase()))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSlashEntry {
+    pub action_id: Option<String>,
+    pub label: String,
+    pub agent_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlashPopupItems {
+    Commands(Vec<SlashCommand>),
+    Agents(Vec<AgentSlashEntry>),
+}
+
 pub struct SlashPopup {
     pub range: Range<usize>,
     pub query: String,
-    pub commands: Vec<SlashCommand>,
+    pub items: SlashPopupItems,
     pub highlighted: usize,
     scroll: ScrollHandle,
 }
@@ -176,23 +215,97 @@ impl SlashPopup {
         SlashPopup {
             range,
             query,
-            commands,
+            items: SlashPopupItems::Commands(commands),
             highlighted: 0,
             scroll: ScrollHandle::new(),
         }
     }
 
+    pub fn agents(range: Range<usize>, query: String, entries: Vec<AgentSlashEntry>) -> Self {
+        SlashPopup {
+            range,
+            query,
+            items: SlashPopupItems::Agents(entries),
+            highlighted: 0,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match &self.items {
+            SlashPopupItems::Commands(commands) => commands.len(),
+            SlashPopupItems::Agents(entries) => entries.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn is_agents(&self) -> bool {
+        matches!(self.items, SlashPopupItems::Agents(_))
+    }
+
     pub fn move_highlight(&mut self, delta: isize) {
-        let count = self.commands.len() as isize;
+        let count = self.len() as isize;
         if count > 0 {
             self.highlighted = (self.highlighted as isize + delta).rem_euclid(count) as usize;
             self.scroll.scroll_to_item(self.highlighted);
         }
     }
 
-    pub fn selected(&self) -> Option<SlashCommand> {
-        self.commands.get(self.highlighted).copied()
+    pub fn selected_command(&self) -> Option<SlashCommand> {
+        match &self.items {
+            SlashPopupItems::Commands(commands) => commands.get(self.highlighted).copied(),
+            SlashPopupItems::Agents(_) => None,
+        }
     }
+
+    pub fn selected_agent(&self) -> Option<&AgentSlashEntry> {
+        match &self.items {
+            SlashPopupItems::Agents(entries) => entries.get(self.highlighted),
+            SlashPopupItems::Commands(_) => None,
+        }
+    }
+}
+
+fn agent_row(index: usize, entry: &AgentSlashEntry, selected: bool) -> Stateful<Div> {
+    let muted = entry.action_id.is_none();
+    h_flex()
+        .id(ElementId::Name(format!("slash-agent-row-{index}").into()))
+        .flex_none()
+        .h(px(ROW_HEIGHT))
+        .px(px(8.))
+        .gap(px(8.))
+        .items_center()
+        .justify_between()
+        .rounded(px(6.))
+        .cursor_pointer()
+        .when(selected, |row| row.bg(theme::popup_hover()))
+        .hover(|row| row.bg(theme::popup_hover()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .when(!muted, |label| label.font_weight(FontWeight::SEMIBOLD))
+                .text_color(if muted {
+                    theme::text_muted()
+                } else {
+                    theme::text()
+                })
+                .child(entry.label.clone()),
+        )
+        .when(!entry.agent_name.is_empty(), |row| {
+            row.child(
+                div()
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(theme::text_muted())
+                    .child(entry.agent_name.clone()),
+            )
+        })
 }
 
 fn row(index: usize, command: SlashCommand, selected: bool) -> Stateful<Div> {
@@ -244,12 +357,34 @@ pub fn render(
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let on_pick = Rc::new(on_pick);
-    let rows = popup.commands.iter().enumerate().map(|(index, command)| {
-        let on_pick = on_pick.clone();
-        row(index, *command, index == popup.highlighted)
-            .on_click(move |_, window, cx| on_pick(index, window, cx))
-    });
-    let visible = popup.commands.len().clamp(1, VISIBLE_ROWS) as f32;
+    let rows: Vec<AnyElement> = match &popup.items {
+        SlashPopupItems::Commands(commands) => commands
+            .iter()
+            .enumerate()
+            .map(|(index, command)| {
+                let on_pick = on_pick.clone();
+                row(index, *command, index == popup.highlighted)
+                    .on_click(move |_, window, cx| on_pick(index, window, cx))
+                    .into_any_element()
+            })
+            .collect(),
+        SlashPopupItems::Agents(entries) => entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let on_pick = on_pick.clone();
+                agent_row(index, entry, index == popup.highlighted)
+                    .on_click(move |_, window, cx| on_pick(index, window, cx))
+                    .into_any_element()
+            })
+            .collect(),
+    };
+    let header_text = if popup.is_agents() {
+        tr("rail.agents")
+    } else {
+        tr(HEADER)
+    };
+    let visible = rows.len().clamp(1, VISIBLE_ROWS) as f32;
     v_flex()
         .id("slash-popup")
         .absolute()
@@ -261,8 +396,8 @@ pub fn render(
         .rounded(px(10.))
         .flyout_surface()
         .occlude()
-        .child(label(tr(HEADER)))
-        .when(popup.commands.is_empty(), |panel| {
+        .child(label(header_text))
+        .when(rows.is_empty(), |panel| {
             panel.child(
                 h_flex()
                     .h(px(ROW_HEIGHT))
@@ -274,7 +409,7 @@ pub fn render(
                     .child(tr(NO_RESULTS)),
             )
         })
-        .when(!popup.commands.is_empty(), |panel| {
+        .when(!rows.is_empty(), |panel| {
             panel.child(
                 v_flex()
                     .id("slash-rows")
@@ -292,6 +427,7 @@ impl Composer {
         let Some(conversation_id) = self.conversation_id.as_deref() else {
             return SlashContext::default();
         };
+        let agents = crate::agents::runs_handle(cx).is_some();
         let state = self.app.read(cx);
         let Some(chat) = state
             .sidebar
@@ -299,19 +435,77 @@ impl Composer {
             .iter()
             .find(|chat| chat.id == conversation_id)
         else {
-            return SlashContext::default();
+            return SlashContext {
+                agents,
+                ..SlashContext::default()
+            };
         };
         SlashContext {
             chat: true,
             notes: teams_core::is_notes_chat(conversation_id),
             group: chat.kind == GROUP_KIND,
             muted: chat.muted,
+            agents,
         }
+    }
+
+    fn agent_slash_entries(&self, query: &str, cx: &App) -> Vec<AgentSlashEntry> {
+        let Some(runs) = crate::agents::runs_handle(cx) else {
+            return Vec::new();
+        };
+        let settings = runs.read(cx).settings();
+        let mut entries: Vec<AgentSlashEntry> = settings
+            .actions
+            .iter()
+            .filter_map(|action| {
+                let agent_name = settings
+                    .agents
+                    .iter()
+                    .find(|agent| agent.id == action.agent_id)
+                    .map(|agent| agent.name.clone())
+                    .unwrap_or_default();
+                let label = crate::agents::display_action_label(&action.label);
+                let matches = query.is_empty()
+                    || label.to_lowercase().contains(query)
+                    || agent_name.to_lowercase().contains(query);
+                matches.then(|| AgentSlashEntry {
+                    action_id: Some(action.id.clone()),
+                    label,
+                    agent_name,
+                })
+            })
+            .collect();
+        entries.push(AgentSlashEntry {
+            action_id: None,
+            label: tr("message_menu.manage_actions"),
+            agent_name: String::new(),
+        });
+        entries
     }
 
     pub(super) fn update_slash(&mut self, cx: &mut Context<Self>) {
         let state = self.input.read(cx);
-        let found = active_query(&state.value(), state.cursor()).filter(|_| self.editing.is_none());
+        let value = state.value();
+        let cursor = state.cursor();
+        if self.editing.is_none()
+            && self.conversation_id.is_some()
+            && crate::agents::runs_handle(cx).is_some()
+            && let Some((range, query)) = active_agent_query(&value, cursor)
+        {
+            if self.slash_dismissed {
+                return;
+            }
+            let unchanged = self.slash_popup.as_ref().is_some_and(|popup| {
+                popup.is_agents() && popup.query == query && popup.range == range
+            });
+            if unchanged {
+                return;
+            }
+            let entries = self.agent_slash_entries(&query, cx);
+            self.slash_popup = Some(SlashPopup::agents(range, query, entries));
+            return;
+        }
+        let found = active_query(&value, cursor).filter(|_| self.editing.is_none());
         let Some((range, query)) = found else {
             self.slash_popup = None;
             self.slash_dismissed = false;
@@ -320,10 +514,9 @@ impl Composer {
         if self.slash_dismissed {
             return;
         }
-        let unchanged = self
-            .slash_popup
-            .as_ref()
-            .is_some_and(|popup| popup.query == query && popup.range == range);
+        let unchanged = self.slash_popup.as_ref().is_some_and(|popup| {
+            !popup.is_agents() && popup.query == query && popup.range == range
+        });
         if unchanged {
             return;
         }
@@ -335,13 +528,60 @@ impl Composer {
         let Some(popup) = self.slash_popup.take() else {
             return;
         };
-        let Some(command) = popup.selected() else {
+        if let Some(entry) = popup.selected_agent().cloned() {
+            let typed_end = popup.range.end;
+            self.replace_text(popup.range, "", typed_end, window, cx);
+            match entry.action_id {
+                Some(action_id) => self.run_agent_action(action_id, cx),
+                None => crate::agents::open_settings(cx),
+            }
+            cx.notify();
+            return;
+        }
+        let Some(command) = popup.selected_command() else {
             return;
         };
+        if command == SlashCommand::Agent {
+            let has_actions = crate::agents::agents_enabled(cx);
+            let typed_end = popup.range.end;
+            if has_actions {
+                self.replace_text(popup.range, "/agent ", typed_end, window, cx);
+                self.slash_dismissed = false;
+                self.update_slash(cx);
+            } else {
+                self.replace_text(popup.range, "", typed_end, window, cx);
+                crate::agents::open_settings(cx);
+            }
+            cx.notify();
+            return;
+        }
         let typed_end = popup.range.end;
         self.replace_text(popup.range, "", typed_end, window, cx);
         self.run_slash_command(command, window, cx);
         cx.notify();
+    }
+
+    fn run_agent_action(&self, action_id: String, cx: &mut Context<Self>) {
+        let Some(conversation_id) = self.conversation_id.clone() else {
+            return;
+        };
+        let message_id = self
+            .app
+            .read(cx)
+            .store
+            .messages(&conversation_id, None, 1)
+            .ok()
+            .and_then(|mut messages| messages.pop())
+            .map(|record| record.message_id)
+            .unwrap_or_default();
+        crate::agents::delegate(
+            crate::agents::StartRequest {
+                action_id,
+                conversation_id,
+                message_id,
+            },
+            cx,
+        );
     }
 
     fn run_slash_command(
@@ -352,6 +592,7 @@ impl Composer {
     ) {
         let chat_id = self.conversation_id.clone().unwrap_or_default();
         match command {
+            SlashCommand::Agent => {}
             SlashCommand::Presence(kind) => self.set_presence(
                 Some(ForcedAvailability {
                     kind,
@@ -472,13 +713,17 @@ mod tests {
             group: true,
             muted: true,
             notes: false,
+            agents: true,
         };
         let names: Vec<&str> = matching("", group_muted)
             .iter()
             .map(|command| command.name())
             .collect();
         assert!(
-            names.contains(&"leavechat") && names.contains(&"unmute") && !names.contains(&"mute")
+            names.contains(&"agent")
+                && names.contains(&"leavechat")
+                && names.contains(&"unmute")
+                && !names.contains(&"mute")
         );
         let notes = SlashContext {
             chat: true,
@@ -495,5 +740,19 @@ mod tests {
             .map(|command| command.name())
             .collect();
         assert!(channel.contains(&"goto") && !channel.contains(&"leavechat"));
+    }
+
+    #[test]
+    fn slash_agent_query_matches_after_space() {
+        assert_eq!(
+            super::active_agent_query("/agent ", 7),
+            Some((0..7, String::new()))
+        );
+        assert_eq!(
+            super::active_agent_query("/agent Sum", 10),
+            Some((0..10, "sum".to_owned()))
+        );
+        assert_eq!(super::active_agent_query("/agent", 6), None);
+        assert_eq!(super::active_agent_query("/agent a\nb", 10), None);
     }
 }

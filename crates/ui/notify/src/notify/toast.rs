@@ -612,6 +612,8 @@ impl Render for ToastView {
             .opacity(model.opacity(Instant::now()))
             .rounded(toast_radius(window))
             .bg(fill)
+            .border_1()
+            .border_color(theme::border())
             .overflow_hidden()
             .cursor_pointer()
             .on_hover(move |is_hovered, _, cx| {
@@ -668,6 +670,8 @@ impl Render for PillView {
             .opacity(opacity)
             .rounded(toast_radius(window))
             .bg(theme::popup())
+            .border_1()
+            .border_color(theme::border())
             .cursor_pointer()
             .hover(|bar| bar.bg(theme::popup_hover()))
             .text_size(px(12.5))

@@ -266,7 +266,7 @@ step "Gate 5/6: Signed build & artifact verification"
 TEAMS_RELEASE_TAG="$TAG" MACOS_TARGET="$TARGET" scripts/build-macos.sh crates/app teams
 
 OUT_ROOT="target/$TARGET/release"
-APP="$OUT_ROOT/Rusty Teams.app"
+APP="$OUT_ROOT/TeamsMe.app"
 ZIP_SRC="$OUT_ROOT/teams-macos.zip"
 [[ -d "$APP" ]] || fail "Missing built app bundle: $APP"
 [[ -f "$ZIP_SRC" ]] || fail "Missing built zip archive: $ZIP_SRC"
@@ -308,7 +308,7 @@ echo "OK: Staged verified artifacts in $OUT_DIR"
 if [[ "$PUBLISH" -eq 0 ]]; then
   echo ""
   echo "Stage complete. Next steps:"
-  echo "  1. Quit any running Rusty Teams (Cmd+Q)."
+  echo "  1. Quit any running TeamsMe (Cmd+Q)."
   echo "  2. Open and smoke-test: open \"$APP\""
   echo "  3. Complete the manual checklist in docs/release-macos.md."
   echo "  4. Publish with:"

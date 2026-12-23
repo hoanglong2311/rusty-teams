@@ -9,8 +9,8 @@ PRODUCTVERSION APP_VERSION_NUMBERS
     BLOCK "040904B0"
     {
       VALUE "CompanyName", "Daniel Daeschle"
-      VALUE "ProductName", "Rusty Teams"
-      VALUE "FileDescription", "Rusty Teams"
+      VALUE "ProductName", "TeamsMe"
+      VALUE "FileDescription", "TeamsMe"
       VALUE "FileVersion", APP_VERSION
       VALUE "ProductVersion", APP_VERSION
     }

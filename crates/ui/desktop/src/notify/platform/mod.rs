@@ -22,6 +22,8 @@ mod macos_audio_device;
 mod macos_badge;
 #[cfg(target_os = "macos")]
 mod macos_icon;
+#[cfg(target_os = "macos")]
+mod macos_window;
 #[cfg(not(windows))]
 mod stub;
 #[cfg(target_os = "linux")]
@@ -39,6 +41,11 @@ pub use linux_tray::Tray;
 pub use macos_badge::LauncherBadge;
 #[cfg(target_os = "macos")]
 pub use macos_icon::set_app_icon;
+#[cfg(target_os = "macos")]
+pub use macos_window::{
+    hide_window, native_handle, place, place_rect, prepare_toast_window, restore_and_raise,
+    show_window_inactive, work_area,
+};
 #[cfg(not(windows))]
 pub use stub::*;
 
