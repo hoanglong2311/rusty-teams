@@ -109,7 +109,7 @@ pub fn prepare_staged_app(zip_bytes: &[u8], tag: &str) -> Result<StagedApp, Stri
             ));
         }
 
-        let preferred = extracted_dir.join("Rusty Teams.app");
+        let preferred = extracted_dir.join("TeamsMe.app");
         let bundle = if preferred.is_dir() {
             preferred
         } else {

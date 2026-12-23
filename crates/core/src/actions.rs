@@ -1061,19 +1061,20 @@ impl<R: Remote> SyncEngine<R> {
         mentions: &[MentionInput],
         subject: Option<&str>,
     ) -> Result<()> {
-        self.edit_post_html_without_media(conversation_id, message_id, html, mentions, subject, &[])
+        self.edit_post_html_with_media(conversation_id, message_id, html, mentions, subject, None)
             .await
     }
 
-    /// Like [`Self::edit_post_html`], but drops preserved inline images/videos at `removed_media` indices.
-    pub async fn edit_post_html_without_media(
+    /// Like [`Self::edit_post_html`], but when `images_html` is `Some`, uses that exact preserved
+    /// inline media HTML instead of re-reading it from the local store.
+    pub async fn edit_post_html_with_media(
         &self,
         conversation_id: &str,
         message_id: &str,
         html: &str,
         mentions: &[MentionInput],
         subject: Option<&str>,
-        removed_media: &[usize],
+        images_html: Option<&str>,
     ) -> Result<()> {
         let clear_subject = self
             .write_edited_post(
@@ -1082,7 +1083,7 @@ impl<R: Remote> SyncEngine<R> {
                 html,
                 mentions,
                 subject,
-                removed_media,
+                images_html,
             )
             .await?;
         self.refresh_edited_post(conversation_id, message_id, clear_subject)
@@ -1099,7 +1100,7 @@ impl<R: Remote> SyncEngine<R> {
         subject: Option<&str>,
     ) -> Result<()> {
         let clear_subject = self
-            .write_edited_post(conversation_id, message_id, html, mentions, subject, &[])
+            .write_edited_post(conversation_id, message_id, html, mentions, subject, None)
             .await?;
         let _ = self
             .refresh_edited_post(conversation_id, message_id, clear_subject)
@@ -1114,7 +1115,7 @@ impl<R: Remote> SyncEngine<R> {
         html: &str,
         mentions: &[MentionInput],
         subject: Option<&str>,
-        removed_media: &[usize],
+        images_html: Option<&str>,
     ) -> Result<bool> {
         let conversation = self.resolve(conversation_id).await?;
         let (mut html, mentions) = match conversation {
@@ -1132,12 +1133,11 @@ impl<R: Remote> SyncEngine<R> {
             .messages_by_id(conversation_id, &[message_id.to_owned()])?
             .remove(message_id)
         {
-            let preserved =
-                crate::stored::edit_preserved(&record).without_removed_media(removed_media);
+            let preserved = crate::stored::edit_preserved(&record);
             if !preserved.quote_html.is_empty() {
                 html = format!("{}{html}", preserved.quote_html);
             }
-            html.push_str(&preserved.images_html);
+            html.push_str(images_html.unwrap_or(&preserved.images_html));
             extras.files = preserved.files;
             extras.kept = preserved.kept;
             stored_subject = record.subject;

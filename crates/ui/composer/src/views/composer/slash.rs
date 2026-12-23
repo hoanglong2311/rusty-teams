@@ -169,18 +169,23 @@ pub fn matching(query: &str, context: SlashContext) -> Vec<SlashCommand> {
     starts.chain(contains).chain(described).copied().collect()
 }
 
-/// Matches `/agent <filter>` while the caret is on the first line after `/agent `.
+/// Matches `/agent <filter>` while the caret is at the end of the first line after `/agent `.
 pub fn active_agent_query(value: &str, cursor: usize) -> Option<(Range<usize>, String)> {
     if cursor == 0 || cursor > value.len() {
         return None;
     }
-    let prefix = value.get(..cursor)?;
-    let rest = prefix
-        .strip_prefix("/agent ")
-        .or_else(|| prefix.strip_prefix("/Agent "))?;
-    if rest.contains('\n') {
+    let line_end = value.find('\n').unwrap_or(value.len());
+    if cursor != line_end {
         return None;
     }
+    let prefix = value.get(..cursor)?;
+    if !prefix
+        .get(..7)
+        .is_some_and(|head| head.eq_ignore_ascii_case("/agent "))
+    {
+        return None;
+    }
+    let rest = &prefix[7..];
     Some((0..cursor, rest.trim().to_lowercase()))
 }
 
@@ -484,6 +489,7 @@ impl Composer {
         let cursor = state.cursor();
         if self.editing.is_none()
             && self.conversation_id.is_some()
+            && crate::agents::runs_handle(cx).is_some()
             && let Some((range, query)) = active_agent_query(&value, cursor)
         {
             if self.slash_dismissed {

@@ -400,6 +400,7 @@ fn bubble(
     let subject = row
         .subject
         .as_deref()
+        .filter(|_| !row.deleted)
         .map(str::trim)
         .filter(|subject| !subject.is_empty());
     let jumbo = row.jumbo.as_deref().filter(|_| {

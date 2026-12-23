@@ -39,6 +39,7 @@ pub fn place_rect(_handle: NativeHandle, _x: i32, _y: i32, _width: i32, _height:
 
 pub fn stack_group_above(_shared: NativeHandle, _group: &[NativeHandle]) {}
 
+#[cfg(not(target_os = "macos"))]
 pub fn show_window_inactive(_handle: NativeHandle) {}
 
 pub fn exclude_from_capture(_handle: NativeHandle) {}
@@ -92,8 +93,10 @@ pub fn system_quiet() -> bool {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn restore_and_raise(_handle: NativeHandle) {}
 
+#[cfg(not(target_os = "macos"))]
 pub fn hide_window(_handle: NativeHandle) {}
 
 pub fn flash(_handle: NativeHandle) {}

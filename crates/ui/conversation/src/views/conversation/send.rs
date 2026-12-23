@@ -1101,13 +1101,13 @@ impl ConversationView {
                         .map_err(|error| short_error(&error));
                 }
                 engine
-                    .edit_post_html_without_media(
+                    .edit_post_html_with_media(
                         &conversation_id,
                         &edit.message_id,
                         &text_html,
                         &mentions,
                         subject.as_deref(),
-                        &removed_media,
+                        (!removed_media.is_empty()).then_some(preserved.images_html.as_str()),
                     )
                     .await
                     .map_err(|error| short_error(&error))

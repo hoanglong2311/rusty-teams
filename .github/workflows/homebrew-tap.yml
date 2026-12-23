@@ -147,6 +147,9 @@ jobs:
             content = File.read(path)
             content.sub!(/^  version "[^"]+"$/, %Q(  version "#{ENV.fetch("VERSION")}")) || abort("version line not found")
             content.sub!(/^  sha256 "[^"]+"$/, %Q(  sha256 "#{ENV.fetch("SHA256")}")) || abort("sha256 line not found")
+            content.sub!(/^  name "Rusty Teams"$/, %Q(  name "TeamsMe"))
+            content.sub!(/^  app "Rusty Teams\.app"$/, %Q(  app "TeamsMe.app"))
+            content.gsub!("{{appdir}}/Rusty Teams.app", "{{appdir}}/TeamsMe.app")
             File.write(path, content)
           ' "$TAP_DIR/$CASK_PATH"
           ruby -c "$TAP_DIR/$CASK_PATH"

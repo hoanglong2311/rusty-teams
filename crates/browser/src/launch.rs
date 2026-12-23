@@ -618,45 +618,14 @@ const KILL_TERM_WAIT: Duration = Duration::from_secs(3);
 /// just before `browser.close` was lost; at 0.5 s it was on disk (#820).
 const FIREFOX_PROFILE_RELEASE: Duration = Duration::from_millis(500);
 
-/// On macOS, launching full `Google Chrome.app` with `--headless=new` registers a Dock icon.
-/// When `chrome-headless-shell` is installed (a bundle-less binary), prefer it for headless runs
-/// so macOS never adds a Chrome icon to the Dock.
-#[cfg(target_os = "macos")]
-fn macos_headless_shell() -> Option<std::path::PathBuf> {
-    const CANDIDATES: [&str; 2] = [
-        "/opt/homebrew/bin/chrome-headless-shell",
-        "/usr/local/bin/chrome-headless-shell",
-    ];
-    for candidate in CANDIDATES {
-        let path = std::path::PathBuf::from(candidate);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
-        let candidate = dir.join("chrome-headless-shell");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 impl Launcher for SystemLauncher {
     fn spawn(&self, request: &LaunchRequest) -> Result<Option<PipeConnection>, BrowserError> {
-        let mut executable = self.config.executable()?;
+        let executable = self.config.executable()?;
         let pipe = self.config.uses_pipe();
         let arguments = match self.config.engine {
             Engine::Chromium => {
                 #[cfg(target_os = "macos")]
-                if request.headless
-                    && let Some(shell) = macos_headless_shell()
-                {
-                    executable = shell;
-                } else {
-                    start_chrome_first(&executable, request.headless);
-                }
+                start_chrome_first(&executable, request.headless);
                 let agent = user_agent(
                     self.config.platform,
                     chrome_major(self.config.platform, &executable),
