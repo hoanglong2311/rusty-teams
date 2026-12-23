@@ -626,10 +626,17 @@ fn clean_csa_url(raw: &str) -> Option<String> {
     let stripped = strip_api_version_suffix(&url);
     let parsed = Url::parse(&stripped).ok()?;
     let lower_path = parsed.path().to_ascii_lowercase();
-    let region = lower_path
-        .strip_prefix("/api/csa/")
-        .and_then(|rest| rest.split('/').next())?;
-    if region.is_empty() || region == "api" {
+    let rest = lower_path.strip_prefix("/api/csa/")?;
+    let mut segments = rest.split('/').filter(|segment| !segment.is_empty());
+    let region = segments.next()?;
+    // Reject extra unstripped segments (e.g. `/api/csa/apac/v1` or `/api/csa/api/v1`) and
+    // invalid region slugs so `rewrite_url` never produces malformed CSA paths.
+    if segments.next().is_some()
+        || region == "api"
+        || !region
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
         return None;
     }
     Some(stripped)

@@ -2143,10 +2143,12 @@ impl Render for ConversationView {
                 let rows = rows.borrow();
                 let row = match rows.get(index) {
                     Some(Row::Message(message)) => {
-                        if let Some((editing_id, editor)) = &env.inline_editor
+                        if !message.deleted
+                            && let Some((editing_id, editor)) = &env.inline_editor
                             && editing_id == &message.key
                         {
-                            let right_aligned = message.own && !crate::views::xmas::flat_layout(cx);
+                            let right_aligned =
+                                message.own && comfy && !crate::views::xmas::flat_layout(cx);
                             let wrapper = h_flex()
                                 .id(ElementId::Name(
                                     format!("inline-edit-{}", message.key).into(),
@@ -2156,7 +2158,13 @@ impl Render for ConversationView {
                                 .py(px(6.))
                                 .when(right_aligned, |row| row.justify_end())
                                 .when(!right_aligned, |row| row.pl(px(56.)))
-                                .child(div().w_full().max_w(px(560.)).child(editor.clone()));
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .max_w(px(560.))
+                                        .child(editor.clone()),
+                                );
                             return wrapper.into_any_element();
                         }
                         let actions = env.message_actions(message, window, cx);

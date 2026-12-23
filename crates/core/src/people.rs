@@ -330,9 +330,19 @@ impl<R: Remote> SyncEngine<R> {
                     .iter()
                     .position(|candidate| matches!(candidate, MentionCandidate::Everyone { .. }))
                     .unwrap_or(candidates.len());
+                let everyone_count = candidates
+                    .iter()
+                    .filter(|candidate| matches!(candidate, MentionCandidate::Everyone { .. }))
+                    .count();
+                let room_before_everyone = limit
+                    .saturating_sub(everyone_count)
+                    .saturating_sub(everyone_pos);
                 candidates.splice(
                     everyone_pos..everyone_pos,
-                    matched_members.into_iter().map(|(_, candidate)| candidate),
+                    matched_members
+                        .into_iter()
+                        .take(room_before_everyone)
+                        .map(|(_, candidate)| candidate),
                 );
             }
             if !is_one_on_one {
@@ -765,13 +775,21 @@ fn has_mail_address(user: &User) -> bool {
 }
 
 fn directory_person(user: User) -> PersonCandidate {
+    let mail = user
+        .mail
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            user.user_principal_name
+                .clone()
+                .filter(|value| !value.trim().is_empty())
+        });
     PersonCandidate {
         display_name: user
             .display_name
-            .or_else(|| user.mail.clone())
-            .or_else(|| user.user_principal_name.clone())
+            .or_else(|| mail.clone())
+            .or(user.user_principal_name)
             .unwrap_or_default(),
-        mail: user.mail.or(user.user_principal_name),
+        mail,
         job_title: user.job_title,
         user_id: user.id,
         source: PersonSource::Directory,
@@ -852,7 +870,9 @@ fn match_tier(candidate: &MentionCandidate, query: &str) -> Option<u8> {
     }
     let folded_name = fold_diacritics(&name);
     let folded_query = fold_diacritics(query);
-    if let Some(tier) = match_tier_text(&folded_name, &folded_query) {
+    if !folded_query.is_empty()
+        && let Some(tier) = match_tier_text(&folded_name, &folded_query)
+    {
         return Some(tier);
     }
     let MentionCandidate::Person(person) = candidate else {
@@ -957,6 +977,10 @@ mod tests {
             "duc",
         );
         assert_eq!(names(ranked_d), ["Đức Phạm"]);
+
+        // Combining-mark-only queries must not fold to "" and match every candidate.
+        let combining_only = ranked([person("1", "Ada Example", None)].into_iter(), "\u{0301}");
+        assert!(combining_only.is_empty());
     }
 
     #[test]

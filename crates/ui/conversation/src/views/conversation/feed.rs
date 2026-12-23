@@ -495,6 +495,10 @@ impl ConversationView {
         if self.close_new_folder(cx) {
             return true;
         }
+        if self.edit_message_id.is_some() {
+            self.close_inline_edit(cx);
+            return true;
+        }
         if self.reply_root.is_some() {
             self.close_reply_editor(cx);
             return true;

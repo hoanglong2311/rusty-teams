@@ -140,7 +140,10 @@ impl CsaTransport for SessionTransport {
         );
         let mut answers = self.session.batch(&[rewritten], &self.scope).await?;
         let answer = answers.remove(0);
-        if answer.status == 404 && request.url.starts_with(crate::endpoints::DEFAULT_CSA) {
+        if answer.status == 404
+            && request.url.starts_with(crate::endpoints::DEFAULT_CSA)
+            && rewritten_url != request.url
+        {
             if fallback_allowed {
                 log::warn!(
                     "csa: {} returned 404, falling back to default CSA",
@@ -315,7 +318,10 @@ impl CsaTransport for SkypeTokenTransport {
             endpoints.authz_origin.as_deref(),
         );
         let answer = self.send_once(&endpoints, &rewritten).await?;
-        if answer.status == 404 && request.url.starts_with(crate::endpoints::DEFAULT_CSA) {
+        if answer.status == 404
+            && request.url.starts_with(crate::endpoints::DEFAULT_CSA)
+            && rewritten_url != request.url
+        {
             if fallback_allowed {
                 log::warn!(
                     "csa: {} returned 404, falling back to default CSA",

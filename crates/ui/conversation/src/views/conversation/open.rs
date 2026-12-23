@@ -214,6 +214,7 @@ impl ConversationView {
         if !self.draft_active {
             self.stop_typing(cx);
             self.draft_active = true;
+            self.close_inline_edit(cx);
             self.current = None;
             self.side_thread = None;
             self.clear_pending();
@@ -1077,6 +1078,15 @@ impl ConversationView {
             }
         }
         let old_rows = std::mem::replace(&mut *self.rows.borrow_mut(), new_rows);
+        if let Some(editing_id) = self.edit_message_id.clone() {
+            let still_editable = self.rows.borrow().iter().any(|row| {
+                matches!(row, Row::Message(message) if message.key == editing_id && !message.deleted)
+            });
+            if !still_editable {
+                self.edit_message_id = None;
+                self.edit_composer = None;
+            }
+        }
         self.drop_stale_reaction_details();
         let new_len = self.rows.borrow().len();
         let newest_on_top = self.feed_newest_first(cx);
