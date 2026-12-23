@@ -951,12 +951,11 @@ pub(crate) mod frames {
         assert_eq!(saved().as_deref(), Some("demo-channel-1-1"));
     }
 
-    /// Activity shows the conversation, so a chat only kept behind the calendar must not open there.
     #[gpui_kit::test]
     fn the_tet_page_fits_narrow_windows_and_gives_way_to_a_picked_chat(cx: &mut TestAppContext) {
         const PAGE: &str = "shell/islands/main/tet";
         const POEM: &str = "shell/islands/main/tet/poem";
-        const COPY: &str = "shell/islands/main/tet/poem/copy";
+        const COPY: &str = "shell/islands/main/tet/copy";
         if !app_sidebar::views::sidebar::tet_in_season(chrono::Utc::now()) {
             return;
         }
@@ -973,11 +972,13 @@ pub(crate) mod frames {
             collect(&mut visual, Some(COPY));
             let [page, poem, copy] =
                 [PAGE, POEM, COPY].map(|tag| visual.debug_bounds(tag).expect("on screen"));
-            assert!(contains(page, poem), "poem card leaves the page at {width}");
-            assert!(
-                contains(poem, copy),
-                "copy button leaves its card at {width}"
-            );
+            for part in [poem, copy] {
+                assert!(
+                    page.left() <= part.left() && part.right() <= page.right(),
+                    "{part:?} leaves the page at {width}"
+                );
+            }
+            assert!(!poem.intersects(&copy), "buttons on the poem at {width}");
         }
 
         visual.update(|_, cx| {
@@ -990,6 +991,7 @@ pub(crate) mod frames {
         assert!(visual.debug_bounds(PAGE).is_none(), "the chat shows");
     }
 
+    /// Activity shows the conversation, so a chat only kept behind the calendar must not open there.
     #[gpui_kit::test]
     fn leaving_a_restored_calendar_forgets_the_chat_nobody_opened(cx: &mut TestAppContext) {
         let saved = last_view("calendar", "demo-chat-priya", None);

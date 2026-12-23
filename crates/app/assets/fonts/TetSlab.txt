@@ -1,0 +1,9 @@
+Copyright 2016 The Alfa Slab One Project Authors (http://www.jmsole.cl | info@jmsole.cl), with Reserved Font Name "Alfa Slab".
+
+Tet Slab is a subset of Alfa Slab One from
+https://github.com/google/fonts/tree/main/ofl/alfaslabone
+with the letters, digits and punctuation of the Tet page. It carries its own family
+name because the upstream copyright reserves "Alfa Slab".
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+The license text is in OFL.txt in this directory.

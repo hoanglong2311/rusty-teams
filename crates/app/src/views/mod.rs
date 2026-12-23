@@ -12,7 +12,7 @@ pub mod shortcuts_dialog;
 mod shortcuts_tests;
 pub mod splash;
 mod tet_page;
-pub(crate) use app_widgets::views::xmas;
+pub(crate) use app_widgets::views::{vector, xmas};
 
 #[cfg(test)]
 pub(crate) use app_calendar::views::calendar_picker;
