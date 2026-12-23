@@ -2783,10 +2783,18 @@ mod tests {
 
     use super::{
         QUICK_VIEWS, QuickView, drop_target, parse_collapsed_teams, quick_view_button_id,
-        quick_view_selector, serialize_collapsed_teams, team_expanded,
+        quick_view_selector, serialize_collapsed_teams, team_expanded, tet_in_season,
     };
     use crate::data::PENDING_FOLDER_PREFIX;
     use crate::sidebar_model::{Section, SectionKind};
+
+    #[test]
+    fn the_tet_tab_leaves_after_the_first_full_moon() {
+        let at = |time: &str| time.parse().expect("a valid time");
+        assert!(tet_in_season(at("2026-12-23T00:00:00Z")));
+        assert!(tet_in_season(at("2027-02-20T16:59:59Z")));
+        assert!(!tet_in_season(at("2027-02-20T17:00:00Z")));
+    }
 
     fn section(id: &str, kind: SectionKind) -> Section {
         Section {

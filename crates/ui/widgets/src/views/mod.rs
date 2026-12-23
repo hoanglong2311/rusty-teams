@@ -5,7 +5,6 @@ pub mod camera_menu;
 pub mod proposal_parts;
 pub mod shortcuts;
 pub mod title_bar;
-pub mod vector;
 pub mod xmas;
 
 pub(crate) use app_ui_kit::{image_memory, widgets};

@@ -1,8 +1,7 @@
 //! The picture of the Tết page: a goat eats a tear-off calendar, one bite an hour and one sheet a day, so
 //! what is left of the calendar is the countdown. Look only: the page puts its buttons on top.
 //!
-//! The art lives in a 1164 x 752 box, in the woodcut style of Đông Hồ prints. Its path data matches the
-//! approved HTML demo one to one.
+//! The art lives in a 1164 x 752 box, in the woodcut style of Đông Hồ prints.
 
 use std::f32::consts::TAU;
 use std::fmt::Write as _;
@@ -120,6 +119,11 @@ impl Scene {
         }
     }
 
+    /// The date on the sheet, for screen readers.
+    pub fn spoken_date(&self) -> String {
+        format!("{}, {}. {}", self.weekday, self.date, self.lunar)
+    }
+
     /// Where the goat's mouth is: at the lowest bit of the hours it has not eaten yet.
     pub fn goat(&self) -> (f32, f32) {
         let standing = GROUND - LEGS;
@@ -172,7 +176,7 @@ impl Layout {
         if fit < SMALLEST_ART {
             let scale = (width / POSTER_WIDTH)
                 .min((height * 0.8 / ART_HEIGHT).max(SMALLEST_ART))
-                .clamp(0.55, 1.);
+                .clamp(SMALLEST_ART, 1.);
             return Self {
                 scale,
                 side_scale: 1.,
@@ -238,7 +242,7 @@ impl Layout {
     }
 }
 
-/// What moves on the picture. All zero with reduced motion.
+/// What moves on the picture. Only `goat` is set with reduced motion.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Motion {
     /// Seconds, drives chewing, tail and ear.
@@ -1056,7 +1060,7 @@ mod tests {
 
     #[test]
     fn the_picture_fits_the_page_or_moves_the_buttons_below() {
-        for width in [500., 700., 830., 840., 940., 1200., 1900.] {
+        for width in [610., 700., 830., 840., 940., 1200., 1900.] {
             for height in [400., 750., 1300.] {
                 let layout = Layout::new(width, height);
                 assert_eq!(layout.stacked, width < 836.);

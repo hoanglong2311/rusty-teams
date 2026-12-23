@@ -24,6 +24,9 @@ const COPIED_RESET: Duration = Duration::from_millis(1_400);
 /// How fast the goat moves to its next place, in shares of the way a second.
 const GOAT_PACE: f32 = 6.;
 
+/// Seconds after which chewing, tail and ear are all back where they began.
+const CHEW_LOOP: f32 = 40.;
+
 const DISPLAY_FONT: &str = "Tet Slab";
 const DISPLAY_FONT_FILE: &[u8] = include_bytes!("../../assets/fonts/TetSlab.ttf");
 
@@ -174,7 +177,8 @@ pub struct TetPage {
     celebrated: bool,
     scraps: Vec<(Scrap, Instant)>,
     goat: Option<(f32, f32)>,
-    started: Instant,
+    /// Seconds the goat has been chewing. Stands still while the page is not lively.
+    chewed: f32,
     last_step: Instant,
     /// Size of the page at the last draw, to place the picture.
     page: Option<Size<Pixels>>,
@@ -199,7 +203,7 @@ impl TetPage {
             celebrated: false,
             scraps: Vec::new(),
             goat: None,
-            started: Instant::now(),
+            chewed: 0.,
             last_step: Instant::now(),
             page: None,
             lively: false,
@@ -237,7 +241,10 @@ impl TetPage {
 
     /// Every frame while something moves, else on the next whole second of the countdown.
     fn next_tick(&self, now_ms: i64) -> Duration {
-        let busy = self.pulled.is_some() || self.eaten_at.is_some() || !self.scraps.is_empty();
+        let busy = self.pulled.is_some()
+            || self.eaten_at.is_some()
+            || !self.scraps.is_empty()
+            || self.copied_until.is_some();
         if self.lively || busy {
             return FRAME;
         }
@@ -249,6 +256,9 @@ impl TetPage {
         let passed = now.duration_since(self.last_step).as_secs_f32().min(0.1);
         self.last_step = now;
         let calm = cx.reduce_motion();
+        if self.lively {
+            self.chewed = (self.chewed + passed) % CHEW_LOOP;
+        }
         if self.copied_until.is_some_and(|until| now >= until) {
             self.copied_until = None;
         }
@@ -271,7 +281,7 @@ impl TetPage {
         let scene = Scene::at(Utc::now().timestamp_millis());
         let target = scene.goat();
         self.goat = Some(match self.goat {
-            Some((x, y)) if !calm => {
+            Some((x, y)) if self.lively => {
                 let share = 1. - (-passed * GOAT_PACE).exp();
                 (x + (target.0 - x) * share, y + (target.1 - y) * share)
             }
@@ -357,7 +367,7 @@ impl TetPage {
         }
         let since = |at: Instant| at.elapsed().as_secs_f32();
         Motion {
-            time: since(self.started),
+            time: self.chewed,
             goat,
             pull: self.pulled.map(|(at, _)| since(at)),
             eat: self.eaten_at.map(since),
@@ -409,6 +419,9 @@ impl TetPage {
             ),
         };
         let slip = div()
+            .id("tet-fortune")
+            .role(Role::Label)
+            .aria_value(format!("{title}\n{verse}"))
             .debug_selector(|| "shell/islands/main/tet/fortune".into())
             .relative()
             .mt(unit(20.))
@@ -451,6 +464,9 @@ impl TetPage {
             .text_color(rgb(color))
             .child(
                 div()
+                    .id("tet-headline")
+                    .role(Role::Label)
+                    .aria_value(headline.clone())
                     .font_family(DISPLAY_FONT)
                     .text_size(unit(27.))
                     .line_height(unit(33.))
@@ -458,7 +474,7 @@ impl TetPage {
             )
             .child(clock.mt(unit(14.)))
             .child(
-                button("tet-btn-fortune", "Giật râu xin quẻ", scale)
+                button("tet-btn-fortune", "Giật râu xin quẻ", scale, color)
                     .mt(unit(18.))
                     .py(unit(13.))
                     .text_size(unit(15.))
@@ -476,7 +492,7 @@ impl TetPage {
                     .mt(unit(8.))
                     .gap(unit(8.))
                     .child(
-                        button("tet-btn-next-poem", "Bài thơ khác", scale)
+                        button("tet-btn-next-poem", "Bài thơ khác", scale, color)
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| this.next_poem(cx))),
                     )
@@ -489,6 +505,7 @@ impl TetPage {
                                 "Copy thơ"
                             },
                             scale,
+                            color,
                         )
                         .debug_selector(|| "shell/islands/main/tet/copy".into())
                         .flex_1()
@@ -499,7 +516,8 @@ impl TetPage {
     }
 }
 
-fn button(id: &'static str, label: &'static str, scale: f32) -> Stateful<Div> {
+/// `ring` marks the focused button and contrasts with the ground behind it.
+fn button(id: &'static str, label: &'static str, scale: f32, ring: u32) -> Stateful<Div> {
     div()
         .id(id)
         .focusable()
@@ -517,7 +535,18 @@ fn button(id: &'static str, label: &'static str, scale: f32) -> Stateful<Div> {
         .font_weight(FontWeight::BOLD)
         .text_center()
         .hover(|button| button.opacity(0.88))
-        .focus_visible(|button| button.bg(rgb(RED)).text_color(rgb(PAPER)))
+        .focus_visible(move |button| {
+            button
+                .bg(rgb(RED))
+                .text_color(rgb(PAPER))
+                .shadow(vec![BoxShadow {
+                    color: rgb(ring).into(),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }])
+        })
         .child(label)
 }
 
@@ -594,7 +623,7 @@ impl Render for TetPage {
             .id("tet-sheet")
             .debug_selector(|| "shell/islands/main/tet/poem".into())
             .role(Role::Label)
-            .aria_label(poem);
+            .aria_value(format!("{}\n{poem}", scene.spoken_date()));
         let beard = place(layout.beard(motion.goat))
             .h(layout.beard(motion.goat).size.height)
             .id("tet-beard")
@@ -692,7 +721,7 @@ mod tests {
     }
 
     #[test]
-    fn poems_and_fortunes_fit_their_paper() {
+    fn poems_have_four_lines_and_fortunes_two_to_four() {
         for poem in POEMS {
             assert_eq!(poem.lines().count(), 4);
         }

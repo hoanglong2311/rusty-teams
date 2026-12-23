@@ -5,5 +5,9 @@ https://github.com/google/fonts/tree/main/ofl/alfaslabone
 with the letters, digits and punctuation of the Tet page. It carries its own family
 name because the upstream copyright reserves "Alfa Slab".
 
+To add characters: take the subset Google Fonts serves for
+css2?family=Alfa+Slab+One&text=<characters>, convert it to TTF and set the names
+(IDs 1, 3, 4 and 6) to Tet Slab again.
+
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 The license text is in OFL.txt in this directory.

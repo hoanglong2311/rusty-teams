@@ -42,6 +42,24 @@ fn count_badge_for(count: usize) -> RailBadge {
     }
 }
 
+/// The seasonal tab sits last of the pages, before Agents.
+fn insert_tet(items: &mut Vec<RailItem>) {
+    let before_agents = items
+        .iter()
+        .position(|item| item.tab == SidebarTab::Agents)
+        .unwrap_or(items.len());
+    items.insert(
+        before_agents,
+        RailItem {
+            tab: SidebarTab::Tet,
+            label: SidebarTab::Tet.title(),
+            shortcut_label: "",
+            icon: IconName::Gift,
+            badge: RailBadge::None,
+        },
+    );
+}
+
 fn rail_items(
     activity_unread: usize,
     unread_chats: usize,
@@ -302,20 +320,7 @@ impl Render for RailView {
             agents,
         );
         if tet_in_season(chrono::Utc::now()) {
-            let before_agents = items
-                .iter()
-                .position(|item| item.tab == SidebarTab::Agents)
-                .unwrap_or(items.len());
-            items.insert(
-                before_agents,
-                RailItem {
-                    tab: SidebarTab::Tet,
-                    label: SidebarTab::Tet.title(),
-                    shortcut_label: "",
-                    icon: IconName::Gift,
-                    badge: RailBadge::None,
-                },
-            );
+            insert_tet(&mut items);
         }
         v_flex()
             .debug_selector(|| "shell/islands/rail".into())
@@ -333,7 +338,7 @@ impl Render for RailView {
 mod tests {
     use app_base::ui_locale::apply_locale;
 
-    use super::{RailBadge, count_badge_for, display_label, rail_items, tooltip_text};
+    use super::{RailBadge, count_badge_for, display_label, insert_tet, rail_items, tooltip_text};
     use crate::i18n::tr;
     use crate::views::sidebar::SidebarTab;
 
@@ -458,6 +463,17 @@ mod tests {
                     format!("{} ({modifier}+6)", tr("rail.agents")),
                 ]
             );
+        }
+    }
+
+    #[test]
+    fn the_seasonal_tab_comes_before_agents_or_last() {
+        for (agents, place) in [(Some(0), 5), (None, 5)] {
+            let mut items = rail_items(0, 0, false, true, true, true, agents);
+            let others = items.len();
+            insert_tet(&mut items);
+            assert_eq!(items.len(), others + 1);
+            assert_eq!(items[place].tab, SidebarTab::Tet);
         }
     }
 }

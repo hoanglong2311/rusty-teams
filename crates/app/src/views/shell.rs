@@ -39,7 +39,7 @@ use super::shortcuts::{
     push_to_talk_modifier_held,
 };
 use super::shortcuts_dialog::{ShortcutsDialog, ShortcutsDialogEvent};
-use super::sidebar::{SidebarEvent, SidebarTab, SidebarView};
+use super::sidebar::{SidebarEvent, SidebarTab, SidebarView, tet_in_season};
 use super::splash::{self, Phase, Splash, StartupFacts};
 use super::status_menu::{own_status_button, settings_more_button};
 use super::status_message_dialog::{StatusMessageDialog, StatusMessageDialogEvent};
@@ -408,12 +408,14 @@ impl AppShell {
         ) {
             return;
         }
-        let selection = self.state.read(cx).selection.clone();
+        let state = self.state.read(cx);
+        let (selection, new_chat) = (state.selection.clone(), state.new_chat);
         let sidebar = self.sidebar.clone();
         cx.defer(move |cx| {
             sidebar.update(cx, |sidebar, cx| match selection {
                 Some(Selection::Channel(_)) => sidebar.show_channels(cx),
                 Some(Selection::Chat(_)) => sidebar.show_chats(cx),
+                None if new_chat => sidebar.show_chats(cx),
                 None => {}
             })
         });
@@ -1104,6 +1106,8 @@ impl AppShell {
                         let selection = selection.clone();
                         this.state
                             .update(cx, |state, cx| state.select(selection, cx));
+                        // Picking the chat that is already open changes no selection.
+                        this.leave_covering_tab_on_selection(cx);
                     }
                     SwitcherEvent::PickMessage(jump) => {
                         this.state
@@ -1672,6 +1676,10 @@ impl Render for AppShell {
         let chats_tab = self.sidebar.read(cx).tab() == SidebarTab::Chats;
         let calls_tab = self.sidebar.read(cx).tab() == SidebarTab::Calls;
         let tet_tab = self.sidebar.read(cx).tab() == SidebarTab::Tet;
+        if tet_tab && !tet_in_season(chrono::Utc::now()) {
+            let sidebar = self.sidebar.clone();
+            cx.defer(move |cx| sidebar.update(cx, |sidebar, cx| sidebar.show_chats(cx)));
+        }
         let splash = self.render_splash(window, cx);
         let calendar_open = calendar_tab;
         let calls_open = calls_tab;

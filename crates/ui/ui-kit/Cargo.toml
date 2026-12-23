@@ -25,6 +25,7 @@ teams-core.workspace = true
 unicode-segmentation = "1"
 futures-channel = "0.3"
 log = "0.4"
+lyon = "1.0"
 notify = "8"
 raw-window-handle = "0.6"
 serde.workspace = true

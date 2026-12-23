@@ -8,7 +8,7 @@
 use std::f32::consts::{PI, TAU};
 
 use super::noise;
-use crate::views::vector::{Affine, Painter};
+use app_ui_kit::vector::{Affine, Painter};
 use gpui_kit::*;
 
 /// Height of the team on screen. The art is three times as wide.
