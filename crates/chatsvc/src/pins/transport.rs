@@ -29,13 +29,56 @@ impl SessionTransport {
     }
 }
 
+fn should_fallback_to_default_csa(original_url: &str, rewritten_url: &str) -> bool {
+    if original_url == rewritten_url {
+        return false;
+    }
+    let Some(rest) = original_url.strip_prefix(crate::endpoints::DEFAULT_CSA) else {
+        return false;
+    };
+    if !rest.is_empty() && !rest.starts_with(['/', '?']) {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(rewritten_url) else {
+        return false;
+    };
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("teams.cloud.microsoft")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return false;
+    }
+    // Never cross sovereign cloud regions (e.g. GCC/DoD) back to commercial emea.
+    if let Some(region) = parsed
+        .path()
+        .strip_prefix("/api/csa/")
+        .and_then(|rest| rest.split('/').next())
+        && matches!(
+            region.to_ascii_lowercase().as_str(),
+            "gcc" | "usgov" | "dod" | "gcch" | "gcchigh"
+        )
+    {
+        return false;
+    }
+    true
+}
+
 impl CsaTransport for SessionTransport {
     async fn send(&self, request: Request) -> Result<ApiResponse> {
-        let request = crate::endpoints::resolve(&self.session)
+        let rewritten = crate::endpoints::resolve(&self.session)
             .await
-            .rewrite_request(request);
-        let mut answers = self.session.batch(&[request], &self.scope).await?;
-        Ok(answers.remove(0))
+            .rewrite_request(request.clone());
+        let fallback_allowed = should_fallback_to_default_csa(&request.url, &rewritten.url);
+        let mut answers = self.session.batch(&[rewritten], &self.scope).await?;
+        let answer = answers.remove(0);
+        if answer.status == 404 && fallback_allowed {
+            log::debug!("csa: rewritten commercial URL returned 404, falling back to default CSA");
+            let mut fallback = self.session.batch(&[request], &self.scope).await?;
+            return Ok(fallback.remove(0));
+        }
+        Ok(answer)
     }
 }
 
@@ -149,12 +192,11 @@ impl SkypeTokenTransport {
         }
         unreachable!("loop returns on attempt 1")
     }
-}
-
-impl CsaTransport for SkypeTokenTransport {
-    async fn send(&self, request: Request) -> Result<ApiResponse> {
-        let endpoints = crate::endpoints::resolve(&self.session).await;
-        let request = endpoints.rewrite_request(request);
+    async fn send_once(
+        &self,
+        endpoints: &crate::endpoints::ServiceEndpoints,
+        request: &Request,
+    ) -> Result<ApiResponse> {
         if !redirect_may_carry_credentials(&request.url) {
             return Err(Error::UnexpectedAnswer(format!(
                 "refusing skype token request to {}",
@@ -164,7 +206,7 @@ impl CsaTransport for SkypeTokenTransport {
         if self.session.is_native()
             && let Some(authz_urls) = endpoints.authz_urls()
         {
-            return self.send_native(&request, &authz_urls).await;
+            return self.send_native(request, &authz_urls).await;
         }
         let answer = self
             .session
@@ -172,12 +214,26 @@ impl CsaTransport for SkypeTokenTransport {
                 App::Teams,
                 &self.scope,
                 SKYPE_FETCH_BODY,
-                &skype_fetch_args(&request),
+                &skype_fetch_args(request),
                 false,
                 request.method != session::Method::Get,
             )
             .await?;
         Ok(skype_fetch_answer(answer))
+    }
+}
+
+impl CsaTransport for SkypeTokenTransport {
+    async fn send(&self, request: Request) -> Result<ApiResponse> {
+        let endpoints = crate::endpoints::resolve(&self.session).await;
+        let rewritten = endpoints.rewrite_request(request.clone());
+        let fallback_allowed = should_fallback_to_default_csa(&request.url, &rewritten.url);
+        let answer = self.send_once(&endpoints, &rewritten).await?;
+        if answer.status == 404 && fallback_allowed {
+            log::debug!("csa: rewritten commercial URL returned 404, falling back to default CSA");
+            return self.send_once(&endpoints, &request).await;
+        }
+        Ok(answer)
     }
 }
 
@@ -236,5 +292,52 @@ mod tests {
             "https://contoso.sharepoint.com/sites/team"
         ));
         assert!(!redirect_may_carry_credentials("https://outlook.live.com/"));
+    }
+
+    #[test]
+    fn commercial_csa_fallback_is_restricted_to_rewritten_commercial_teams_cloud_urls() {
+        let default_url =
+            "https://teams.cloud.microsoft/api/csa/emea/api/v1/teams/users/me/conversationFolders";
+        // Rewritten commercial regional URL on teams.cloud.microsoft is eligible.
+        assert!(should_fallback_to_default_csa(
+            default_url,
+            "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams/users/me/conversationFolders"
+        ));
+        assert!(should_fallback_to_default_csa(
+            default_url,
+            "https://teams.cloud.microsoft/api/csa/amer/api/v1/teams/users/me/conversationFolders"
+        ));
+        // Unchanged URL does not retry.
+        assert!(!should_fallback_to_default_csa(default_url, default_url));
+        // Sovereign clouds and legacy GCC Moderate host never fall back to commercial default.
+        assert!(!should_fallback_to_default_csa(
+            default_url,
+            "https://gov.teams.microsoft.us/api/csa/usgov/api/v1/teams/users/me/conversationFolders"
+        ));
+        assert!(!should_fallback_to_default_csa(
+            default_url,
+            "https://dod.teams.microsoft.us/api/csa/dod/api/v1/teams/users/me/conversationFolders"
+        ));
+        assert!(!should_fallback_to_default_csa(
+            default_url,
+            "https://teams.microsoft.com/api/csa/gcc/api/v1/teams/users/me/conversationFolders"
+        ));
+        assert!(!should_fallback_to_default_csa(
+            default_url,
+            "https://teams.cloud.microsoft/api/csa/gcc/api/v1/teams/users/me/conversationFolders"
+        ));
+        assert!(!should_fallback_to_default_csa(
+            default_url,
+            "https://teams.cloud.microsoft/api/csa/usgov/api/v1/teams/users/me/conversationFolders"
+        ));
+        // Non-CSA URLs are never eligible.
+        assert!(!should_fallback_to_default_csa(
+            "https://teams.cloud.microsoft/api/mt/emea/beta/users/tenants",
+            "https://teams.cloud.microsoft/api/mt/part/apac-01/beta/users/tenants"
+        ));
+        assert!(!should_fallback_to_default_csa(
+            "https://teams.cloud.microsoft/api/nss/emea/v1/me/notificationSettings",
+            "https://teams.cloud.microsoft/api/nss/apac/v1/me/notificationSettings"
+        ));
     }
 }
