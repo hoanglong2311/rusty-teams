@@ -146,6 +146,7 @@ impl ConversationView {
             composer.set_conversation(&conversation_id, window, cx);
         });
         self.sync_reply_composer(window, cx);
+        self.close_inline_edit(cx);
         if self.in_feed() {
             window.focus(&self.focus_handle, cx);
         } else if !self.draft_active {

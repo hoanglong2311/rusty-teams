@@ -812,9 +812,99 @@ impl ConversationView {
             link_preview: None,
             importance: Default::default(),
         };
-        self.show_main_composer(cx);
-        self.composer
-            .update(cx, |composer, cx| composer.begin_edit(draft, window, cx));
+        if in_chat {
+            self.open_inline_edit(draft, window, cx);
+        } else {
+            self.show_main_composer(cx);
+            self.composer
+                .update(cx, |composer, cx| composer.begin_edit(draft, window, cx));
+        }
+    }
+
+    fn edit_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Composer> {
+        if let Some(composer) = &self.edit_composer {
+            return composer.clone();
+        }
+        let composer = cx.new(|cx| Composer::new(self.app.clone(), window, cx).inline());
+        let subscription = cx.subscribe_in(&composer, window, Self::on_edit_event);
+        self._subscriptions.push(subscription);
+        self.edit_composer = Some(composer.clone());
+        composer
+    }
+
+    pub(super) fn open_inline_edit(
+        &mut self,
+        draft: Outgoing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(message_id) = draft.edit.as_ref().map(|edit| edit.message_id.clone()) else {
+            return;
+        };
+        let conversation_id = self.conversation_id().unwrap_or_default();
+        let composer = self.edit_composer(window, cx);
+        let previous = self.edit_message_id.replace(message_id.clone());
+        composer.update(cx, |composer, cx| {
+            composer.set_conversation(&conversation_id, window, cx);
+            composer.begin_edit(draft, window, cx);
+        });
+        self.remeasure_messages(&[Some(message_id), previous], cx);
+    }
+
+    pub(super) fn close_inline_edit(&mut self, cx: &mut Context<Self>) {
+        if let Some(message_id) = self.edit_message_id.take() {
+            if let Some(composer) = &self.edit_composer {
+                composer.update(cx, |composer, cx| composer.abandon_edit(cx));
+            }
+            self.remeasure_messages(&[Some(message_id)], cx);
+        }
+    }
+
+    fn remeasure_messages(&mut self, message_ids: &[Option<String>], cx: &mut Context<Self>) {
+        let indices: Vec<usize> = self
+            .rows
+            .borrow()
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| {
+                matches!(row, Row::Message(message) if message_ids.iter().flatten().any(|id| *id == message.key))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        self.scroller.update(cx, |scroller, cx| {
+            for index in indices {
+                scroller.remeasure_items(index..index + 1, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn on_edit_event(
+        &mut self,
+        _: &Entity<Composer>,
+        event: &super::super::composer::ComposerEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use super::super::composer::ComposerEvent;
+        match event {
+            ComposerEvent::Submit(outgoing) => {
+                self.close_inline_edit(cx);
+                self.send_edit((**outgoing).clone(), None, window, cx);
+            }
+            ComposerEvent::CancelEdit => self.close_inline_edit(cx),
+            ComposerEvent::Edited => {
+                if let Some(message_id) = self.edit_message_id.clone() {
+                    self.remeasure_messages(&[Some(message_id)], cx);
+                }
+            }
+            ComposerEvent::Schedule { .. }
+            | ComposerEvent::EditLast
+            | ComposerEvent::FocusMessages
+            | ComposerEvent::Typing(_)
+            | ComposerEvent::ClosePost
+            | ComposerEvent::RestorePost(_) => {}
+        }
     }
     /// An agent's edit as the composer would send it: same post subject and preserved parts as a manual edit.
     pub(super) fn agent_edit(
@@ -1021,15 +1111,38 @@ impl ConversationView {
                         this.notice = Some(crate::i18n::tr("conversation.notice.edit_failed"));
                         cx.notify();
                     } else if failed {
-                        this.show_main_composer(cx);
-                        if !this.composer.read(cx).is_editing() {
-                            this.notice =
-                                Some(crate::i18n::tr("conversation.notice.edit_failed_restored"));
-                            this.composer.update(cx, |composer, cx| {
-                                composer.begin_edit(outgoing.clone(), window, cx)
-                            });
+                        let in_chat = matches!(
+                            this.current.as_ref().map(|current| &current.selection),
+                            Some(Selection::Chat(_))
+                        );
+                        if in_chat
+                            && outgoing
+                                .edit
+                                .as_ref()
+                                .is_some_and(|edit| edit.scheduled.is_none())
+                        {
+                            if this.edit_message_id.is_none() {
+                                this.notice = Some(crate::i18n::tr(
+                                    "conversation.notice.edit_failed_restored",
+                                ));
+                                this.open_inline_edit(outgoing.clone(), window, cx);
+                            } else {
+                                this.notice =
+                                    Some(crate::i18n::tr("conversation.notice.edit_failed"));
+                            }
                         } else {
-                            this.notice = Some(crate::i18n::tr("conversation.notice.edit_failed"));
+                            this.show_main_composer(cx);
+                            if !this.composer.read(cx).is_editing() {
+                                this.notice = Some(crate::i18n::tr(
+                                    "conversation.notice.edit_failed_restored",
+                                ));
+                                this.composer.update(cx, |composer, cx| {
+                                    composer.begin_edit(outgoing.clone(), window, cx)
+                                });
+                            } else {
+                                this.notice =
+                                    Some(crate::i18n::tr("conversation.notice.edit_failed"));
+                            }
                         }
                         cx.notify();
                     }

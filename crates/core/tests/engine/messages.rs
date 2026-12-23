@@ -1406,6 +1406,60 @@ async fn directory_accounts_without_an_email_address_are_not_offered() {
             .any(|candidate| candidate.display_name() == "Adam Directory (Admin)")
     );
 }
+
+#[tokio::test]
+async fn one_on_one_chat_mentions_resolve_partner_alias_without_suggesting_strangers() {
+    let fake = Arc::new(Fake::default());
+    let partner: User = serde_json::from_value(json!({
+        "id": "user-partner-4",
+        "displayName": "Mạnh. Trần Văn (4)",
+        "mail": "manhtv4@example.test",
+        "userPrincipalName": "manhtv4@example.test",
+    }))
+    .unwrap();
+    let stranger: User = serde_json::from_value(json!({
+        "id": "user-stranger-5",
+        "displayName": "Mạnh. Trần Văn (5)",
+        "mail": "manhtv5@example.test",
+        "userPrincipalName": "manhtv5@example.test",
+    }))
+    .unwrap();
+    *fake.directory_users.lock().unwrap() = vec![partner, stranger];
+    let engine = chat_engine(&fake, small_pages()).await;
+    let dm = "19:dm-partner@unq.gbl.spaces";
+    engine
+        .store()
+        .upsert_chats(&[store::ChatRecord {
+            id: dm.to_owned(),
+            kind: "oneOnOne".to_owned(),
+            members: vec![
+                store::MemberRecord {
+                    user_id: Some("user-me".to_owned()),
+                    display_name: "Me Myself".to_owned(),
+                },
+                store::MemberRecord {
+                    user_id: Some("user-partner-4".to_owned()),
+                    display_name: "Mạnh. Trần Văn (4)".to_owned(),
+                },
+            ],
+            ..Default::default()
+        }])
+        .unwrap();
+
+    // Partial alias matches the partner via directory and never suggests the stranger.
+    let partial = engine.mention_candidates(dm, "manhtv", 10).await.unwrap();
+    assert_eq!(partial.len(), 1);
+    assert_eq!(partial[0].display_name(), "Mạnh. Trần Văn (4)");
+    assert!(matches!(
+        &partial[0],
+        MentionCandidate::Person(person) if person.source == PersonSource::Member
+    ));
+
+    // Full alias also resolves the partner (never dropped by local `seen`).
+    let full = engine.mention_candidates(dm, "manhtv4", 10).await.unwrap();
+    assert_eq!(full.len(), 1);
+    assert_eq!(full[0].display_name(), "Mạnh. Trần Văn (4)");
+}
 fn confirm_team_thread(engine: &SyncEngine<Handle>) {
     engine
         .store()

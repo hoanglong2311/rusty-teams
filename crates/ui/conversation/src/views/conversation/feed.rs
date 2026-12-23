@@ -397,6 +397,7 @@ impl ConversationView {
             ComposerEvent::Schedule { .. }
             | ComposerEvent::EditLast
             | ComposerEvent::FocusMessages
+            | ComposerEvent::CancelEdit
             | ComposerEvent::ClosePost
             | ComposerEvent::RestorePost(_) => {}
         }
@@ -539,11 +540,14 @@ impl ConversationView {
         };
         self.side_thread = None;
         let mode = match &current.selection {
-            Selection::Channel(channel_id) => match self.app.read(cx).channel_view_layout(channel_id)
-            {
-                crate::chat_settings_actions::ChannelViewLayout::Threads => ViewMode::ChannelStream,
-                crate::chat_settings_actions::ChannelViewLayout::Posts => ViewMode::ThreadList,
-            },
+            Selection::Channel(channel_id) => {
+                match self.app.read(cx).channel_view_layout(channel_id) {
+                    crate::chat_settings_actions::ChannelViewLayout::Threads => {
+                        ViewMode::ChannelStream
+                    }
+                    crate::chat_settings_actions::ChannelViewLayout::Posts => ViewMode::ThreadList,
+                }
+            }
             Selection::Chat(_) => ViewMode::Flat,
         };
         current.mode = mode;

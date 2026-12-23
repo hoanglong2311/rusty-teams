@@ -230,6 +230,44 @@ impl Composer {
     }
     pub(super) fn render_edit_strip(&self, cx: &mut Context<Self>) -> Option<Div> {
         let edit = self.editing.as_ref().filter(|_| !self.post_layout())?;
+        if self.inline && edit.scheduled.is_none() {
+            return Some(
+                h_flex()
+                    .w_full()
+                    .h(px(28.))
+                    .mb(px(4.))
+                    .gap(px(6.))
+                    .items_center()
+                    .px(px(4.))
+                    .child(icon(IconName::Pencil, 12., theme::accent_text()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::accent_text())
+                            .child(tr("composer.render.editing")),
+                    )
+                    .child(
+                        div()
+                            .id("edit-close")
+                            .size(px(24.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .hover(|button| button.bg(theme::row_hover()))
+                            .child(icon(IconName::Close, 13., theme::text_muted()))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)),
+                            ),
+                    ),
+            );
+        }
         Some(
             h_flex()
                 .w_full()

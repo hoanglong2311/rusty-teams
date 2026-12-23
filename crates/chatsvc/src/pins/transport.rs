@@ -29,6 +29,41 @@ impl SessionTransport {
     }
 }
 
+fn is_commercial_front_host(host: &str) -> bool {
+    matches!(
+        host,
+        "teams.cloud.microsoft"
+            | "teams.cloud.microsoft.mcas.ms"
+            | "teams.microsoft.com"
+            | "teams.microsoft.com.mcas.ms"
+    )
+}
+
+fn csa_url_diag(raw: &str) -> String {
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return "invalid-url".to_owned();
+    };
+    let host = parsed.host_str().unwrap_or("unknown");
+    let region = parsed
+        .path()
+        .to_ascii_lowercase()
+        .strip_prefix("/api/csa/")
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or("none")
+        .to_owned();
+    format!("{host}/api/csa/{region}")
+}
+
+fn origin_host_diag(origin: Option<&str>) -> String {
+    match origin {
+        None => "none".to_owned(),
+        Some(raw) => url::Url::parse(raw)
+            .ok()
+            .and_then(|parsed| parsed.host_str().map(str::to_owned))
+            .unwrap_or_else(|| "invalid".to_owned()),
+    }
+}
+
 fn should_fallback_to_default_csa(
     original_url: &str,
     rewritten_url: &str,
@@ -42,7 +77,9 @@ fn should_fallback_to_default_csa(
             return false;
         };
         if parsed_origin.scheme() != "https"
-            || parsed_origin.host_str() != Some("teams.cloud.microsoft")
+            || !parsed_origin
+                .host_str()
+                .is_some_and(is_commercial_front_host)
             || parsed_origin.port().is_some()
         {
             return false;
@@ -58,14 +95,14 @@ fn should_fallback_to_default_csa(
         return false;
     };
     if parsed.scheme() != "https"
-        || parsed.host_str() != Some("teams.cloud.microsoft")
+        || !parsed.host_str().is_some_and(is_commercial_front_host)
         || parsed.port().is_some()
         || !parsed.username().is_empty()
         || parsed.password().is_some()
     {
         return false;
     }
-    // Fail closed: only allow commercial `/api/csa/<region>/...` paths on teams.cloud.microsoft,
+    // Fail closed: only allow commercial `/api/csa/<region>/...` paths on commercial front hosts,
     // never crossing sovereign cloud regions (GCC, GCC High, DoD, China) back to commercial emea.
     let lower_path = parsed.path().to_ascii_lowercase();
     let Some(region) = lower_path
@@ -95,17 +132,32 @@ impl CsaTransport for SessionTransport {
     async fn send(&self, request: Request) -> Result<ApiResponse> {
         let endpoints = crate::endpoints::resolve(&self.session).await;
         let rewritten = endpoints.rewrite_request(request.clone());
+        let rewritten_url = rewritten.url.clone();
         let fallback_allowed = should_fallback_to_default_csa(
             &request.url,
-            &rewritten.url,
+            &rewritten_url,
             endpoints.authz_origin.as_deref(),
         );
         let mut answers = self.session.batch(&[rewritten], &self.scope).await?;
         let answer = answers.remove(0);
-        if answer.status == 404 && fallback_allowed {
-            log::debug!("csa: rewritten commercial URL returned 404, falling back to default CSA");
-            let mut fallback = self.session.batch(&[request], &self.scope).await?;
-            return Ok(fallback.remove(0));
+        if answer.status == 404 && request.url.starts_with(crate::endpoints::DEFAULT_CSA) {
+            if fallback_allowed {
+                log::warn!(
+                    "csa: {} returned 404, falling back to default CSA",
+                    csa_url_diag(&rewritten_url)
+                );
+                let mut fallback = self.session.batch(&[request], &self.scope).await?;
+                let fallback_answer = fallback.remove(0);
+                if fallback_answer.status == 404 {
+                    log::warn!("csa: fallback default CSA also returned 404");
+                }
+                return Ok(fallback_answer);
+            }
+            log::warn!(
+                "csa: {} returned 404 (fallback skipped; origin={})",
+                csa_url_diag(&rewritten_url),
+                origin_host_diag(endpoints.authz_origin.as_deref())
+            );
         }
         Ok(answer)
     }
@@ -256,15 +308,30 @@ impl CsaTransport for SkypeTokenTransport {
     async fn send(&self, request: Request) -> Result<ApiResponse> {
         let endpoints = crate::endpoints::resolve(&self.session).await;
         let rewritten = endpoints.rewrite_request(request.clone());
+        let rewritten_url = rewritten.url.clone();
         let fallback_allowed = should_fallback_to_default_csa(
             &request.url,
-            &rewritten.url,
+            &rewritten_url,
             endpoints.authz_origin.as_deref(),
         );
         let answer = self.send_once(&endpoints, &rewritten).await?;
-        if answer.status == 404 && fallback_allowed {
-            log::debug!("csa: rewritten commercial URL returned 404, falling back to default CSA");
-            return self.send_once(&endpoints, &request).await;
+        if answer.status == 404 && request.url.starts_with(crate::endpoints::DEFAULT_CSA) {
+            if fallback_allowed {
+                log::warn!(
+                    "csa: {} returned 404, falling back to default CSA",
+                    csa_url_diag(&rewritten_url)
+                );
+                let fallback_answer = self.send_once(&endpoints, &request).await?;
+                if fallback_answer.status == 404 {
+                    log::warn!("csa: fallback default CSA also returned 404");
+                }
+                return Ok(fallback_answer);
+            }
+            log::warn!(
+                "csa: {} returned 404 (fallback skipped; origin={})",
+                csa_url_diag(&rewritten_url),
+                origin_host_diag(endpoints.authz_origin.as_deref())
+            );
         }
         Ok(answer)
     }
@@ -342,6 +409,21 @@ mod tests {
             default_url,
             "https://teams.cloud.microsoft/api/csa/amer/api/v1/teams/users/me/conversationFolders",
             None,
+        ));
+        assert!(should_fallback_to_default_csa(
+            default_url,
+            "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams/users/me/conversationFolders",
+            Some("https://teams.microsoft.com"),
+        ));
+        assert!(should_fallback_to_default_csa(
+            default_url,
+            "https://teams.microsoft.com/api/csa/apac/api/v1/teams/users/me/conversationFolders",
+            Some("https://teams.microsoft.com"),
+        ));
+        assert!(should_fallback_to_default_csa(
+            default_url,
+            "https://teams.cloud.microsoft.mcas.ms/api/csa/apac/api/v1/teams/users/me/conversationFolders",
+            Some("https://teams.cloud.microsoft.mcas.ms"),
         ));
         // Unchanged URL does not retry.
         assert!(!should_fallback_to_default_csa(

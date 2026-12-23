@@ -144,6 +144,7 @@ pub enum ComposerEvent {
     FocusMessages,
     Typing(bool),
     Edited,
+    CancelEdit,
     ClosePost,
     RestorePost(Option<String>),
 }
@@ -1260,6 +1261,7 @@ impl Composer {
     pub fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editing = None;
         self.restore_draft_before_edit(window, cx);
+        cx.emit(ComposerEvent::CancelEdit);
     }
 
     /// Leaves edit mode without putting the previous draft back. Used when a proposal or
