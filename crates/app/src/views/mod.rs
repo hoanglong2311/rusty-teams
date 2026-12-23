@@ -11,6 +11,7 @@ pub mod shortcuts_dialog;
 #[cfg(test)]
 mod shortcuts_tests;
 pub mod splash;
+mod tet_page;
 pub(crate) use app_widgets::views::xmas;
 
 #[cfg(test)]

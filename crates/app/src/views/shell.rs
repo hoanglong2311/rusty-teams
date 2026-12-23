@@ -291,8 +291,10 @@ pub struct AppShell {
     quick_pane: Entity<QuickViewPane>,
     manage_team_page: Entity<ManageTeamPage>,
     calls_page: Entity<CallsPage>,
+    tet_page: Entity<super::tet_page::TetPage>,
     calendar_shown: bool,
     calls_shown: bool,
+    tet_shown: bool,
     shown_quick_view: Option<QuickView>,
     conversation: Entity<ConversationView>,
     switcher: Option<Entity<Switcher>>,
@@ -338,7 +340,10 @@ pub struct AppShell {
 }
 
 fn covers_conversation(tab: SidebarTab) -> bool {
-    matches!(tab, SidebarTab::Calendar | SidebarTab::Calls)
+    matches!(
+        tab,
+        SidebarTab::Calendar | SidebarTab::Calls | SidebarTab::Tet
+    )
 }
 
 fn shell_event(event: &AppEvent) -> bool {
@@ -456,6 +461,7 @@ impl AppShell {
         let quick_pane = cx.new(|cx| QuickViewPane::new(state.clone(), activity.clone(), cx));
         let manage_team_page = cx.new(|cx| ManageTeamPage::new(state.clone(), window, cx));
         let calls_page = cx.new(|cx| CallsPage::new(state.clone(), window, cx));
+        let tet_page = cx.new(super::tet_page::TetPage::new);
         let agents_panel = crate::agents::runs_handle(cx)
             .map(|runs| cx.new(|cx| crate::agents::AgentsPanel::new(runs, cx)));
         let agents_subscription = agents_panel.as_ref().map(|panel| {
@@ -674,8 +680,10 @@ impl AppShell {
             quick_pane,
             manage_team_page,
             calls_page,
+            tet_page,
             calendar_shown: false,
             calls_shown: false,
+            tet_shown: false,
             shown_quick_view: None,
             conversation,
             switcher: None,
@@ -844,6 +852,7 @@ impl AppShell {
         &mut self,
         calendar_open: bool,
         calls_open: bool,
+        tet_open: bool,
         conversation_covered: bool,
         cx: &mut Context<Self>,
     ) {
@@ -862,6 +871,11 @@ impl AppShell {
             self.calls_shown = calls_open;
             self.calls_page
                 .update(cx, |page, cx| page.set_shown(calls_open, cx));
+        }
+        if self.tet_shown != tet_open {
+            self.tet_shown = tet_open;
+            self.tet_page
+                .update(cx, |page, cx| page.set_shown(tet_open, cx));
         }
     }
 
@@ -1504,6 +1518,7 @@ impl AppShell {
         calendar_open: bool,
         quick_view_open: bool,
         calls_open: bool,
+        tet_open: bool,
         manage_team_open: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -1543,6 +1558,11 @@ impl AppShell {
                     }),
             )
             .child(match () {
+                _ if tet_open => self
+                    .tet_page
+                    .clone()
+                    .cached(StyleRefinement::default().flex_1().min_w_0().h_full())
+                    .into_any_element(),
                 _ if calls_open => self
                     .calls_page
                     .clone()
@@ -1648,17 +1668,20 @@ impl Render for AppShell {
         let calendar_tab = self.sidebar.read(cx).tab() == SidebarTab::Calendar;
         let chats_tab = self.sidebar.read(cx).tab() == SidebarTab::Chats;
         let calls_tab = self.sidebar.read(cx).tab() == SidebarTab::Calls;
+        let tet_tab = self.sidebar.read(cx).tab() == SidebarTab::Tet;
         let splash = self.render_splash(window, cx);
         let calendar_open = calendar_tab;
         let calls_open = calls_tab;
-        let show_sidebar = !calendar_open && !calls_open;
+        let tet_open = tet_tab;
+        let show_sidebar = !calendar_open && !calls_open && !tet_open;
         let quick_view_open = chats_tab && self.state.read(cx).quick_view.is_some();
         let manage_team_open =
-            !calendar_tab && !calls_tab && self.state.read(cx).manage_team.is_some();
+            !calendar_tab && !calls_tab && !tet_tab && self.state.read(cx).manage_team.is_some();
         self.sync_shown(
             calendar_open,
             calls_open,
-            calendar_open || calls_open || quick_view_open || manage_team_open,
+            tet_open,
+            calendar_open || calls_open || tet_open || quick_view_open || manage_team_open,
             cx,
         );
         let show_apps = rail_folded.then(|| self.show_apps_button(cx));
@@ -1961,6 +1984,7 @@ impl Render for AppShell {
                             calendar_open,
                             quick_view_open,
                             calls_open,
+                            tet_open,
                             manage_team_open,
                             window,
                             cx,
