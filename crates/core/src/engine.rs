@@ -266,20 +266,34 @@ impl<R: Remote> SyncEngine<R> {
             .messages(conversation_id, None, self.config.open_limit)?)
     }
 
+    /// Fetches new messages and announces them immediately without waiting for background
+    /// forward-healing or link-preview enrichment. Pair with [`Self::enrich_conversation`].
+    pub async fn fetch_newer_messages(&self, conversation_id: &str) -> Result<Delta> {
+        match self.resolve(conversation_id).await? {
+            Conversation::Chat => self.fetch_newer_chat(conversation_id).await,
+            Conversation::Channel { team_id } => {
+                self.fetch_newer_channel(&team_id, conversation_id).await
+            }
+        }
+    }
+
+    /// Background enrichment after [`Self::fetch_newer_messages`]: heals stale forwards and
+    /// attaches link previews, announcing again if any cached message changed.
+    pub async fn enrich_conversation(&self, conversation_id: &str, delta: &mut Delta) {
+        let (healed, links) = tokio::join!(self.heal_forwards(conversation_id), async {
+            self.attach_delta_links(conversation_id, delta).await
+                | self.backfill_links(conversation_id).await
+        });
+        self.announce(conversation_id, healed | links);
+    }
+
     pub async fn fetch_newer(&self, conversation_id: &str) -> Result<Delta> {
         let heal = async {
             if self.heal_forwards(conversation_id).await {
                 self.announce(conversation_id, true);
             }
         };
-        let fetch = async {
-            Ok::<_, Error>(match self.resolve(conversation_id).await? {
-                Conversation::Chat => self.fetch_newer_chat(conversation_id).await?,
-                Conversation::Channel { team_id } => {
-                    self.fetch_newer_channel(&team_id, conversation_id).await?
-                }
-            })
-        };
+        let fetch = self.fetch_newer_messages(conversation_id);
         let (fetched, ()) = tokio::join!(fetch, heal);
         let mut delta = fetched?;
         let cache_changed = self.attach_delta_links(conversation_id, &mut delta).await

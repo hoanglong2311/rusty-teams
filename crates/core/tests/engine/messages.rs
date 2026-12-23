@@ -252,6 +252,41 @@ async fn messages_are_published_while_link_previews_are_pending() {
 }
 
 #[tokio::test]
+async fn fetch_newer_messages_does_not_block_on_link_previews() {
+    let fake = Arc::new(Fake::default());
+    let engine = chat_engine(&fake, small_pages()).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *fake.link_page_gate.lock().unwrap() = Some(gate.clone());
+    let preview =
+        r#"[{"url":"https://example.com/","preview":{"title":"Example"},"previewenabled":true}]"#;
+    *fake.link_pages.lock().unwrap() = vec![chatsvc::MessageLinks {
+        message_id: "m0001".into(),
+        links_json: preview.into(),
+    }];
+    fake.set_chat_messages(vec![message(
+        1,
+        1,
+        r#"<p><a href="https://example.com/">a link</a></p>"#,
+    )]);
+
+    let mut delta = engine.fetch_newer_messages(CHAT).await.unwrap();
+    assert_eq!(delta.added.len(), 1);
+    assert!(fake.link_page_calls.lock().unwrap().is_empty());
+    assert_eq!(
+        engine.open_conversation(CHAT).unwrap()[0].message_id,
+        "m0001"
+    );
+
+    gate.notify_one();
+    engine.enrich_conversation(CHAT, &mut delta).await;
+    assert_eq!(fake.link_page_calls.lock().unwrap().len(), 1);
+    assert_eq!(
+        engine.open_conversation(CHAT).unwrap()[0].links_json,
+        preview
+    );
+}
+
+#[tokio::test]
 async fn system_messages_are_not_cached() {
     let fake = Arc::new(Fake::default());
     let system: Message = serde_json::from_value(json!({

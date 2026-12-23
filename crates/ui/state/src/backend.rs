@@ -37,17 +37,17 @@ const PERSONAL_ACCOUNT_WAIT: Duration = Duration::from_secs(10);
 const PERSONAL_ACCOUNT_POLL: Duration = Duration::from_millis(250);
 /// How often the chat list and the folders are read again while live updates are off or failing,
 /// and how soon a failed read is tried again.
-const REFRESH_INTERVAL: Duration = Duration::from_secs(120);
+const REFRESH_INTERVAL: Duration = Duration::from_secs(45);
 /// The same while live updates arrive: pushes carry new messages and thread changes, and a
 /// reconnect or a message loss resyncs at once, so this only catches what Teams never pushes
 /// (folder edits on another client, a new team).
 const LIVE_REFRESH_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// The chat list alone while live updates arrive: no push carries a read done on another device,
-/// so this clears its unread mark.
-const LIVE_CHATS_INTERVAL: Duration = Duration::from_secs(3 * 60);
+/// and this also bounds sidebar staleness if a live push is missed.
+const LIVE_CHATS_INTERVAL: Duration = Duration::from_secs(60);
 /// How often the sync loop checks which read is due.
-const SYNC_TICK: Duration = Duration::from_secs(60);
-const REFRESH_SETTLE: Duration = Duration::from_secs(2);
+const SYNC_TICK: Duration = Duration::from_secs(15);
+const REFRESH_SETTLE: Duration = Duration::from_millis(500);
 const REQUEST_COUNT_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const CALENDAR_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const CALENDAR_MIN_GAP: Duration = Duration::from_secs(30);
@@ -929,6 +929,17 @@ async fn forward_core_events(engine: Arc<Engine>, events: EventSender) {
     }
 }
 
+fn is_folder_not_found(error: &teams_core::Error) -> bool {
+    match error {
+        teams_core::Error::Graph(graph::Error::Session(session::Error::Api {
+            status: 404,
+            ..
+        })) => true,
+        teams_core::Error::Folders(message) => message.contains("HTTP 404"),
+        _ => false,
+    }
+}
+
 /// When the sync loop last read what, to decide which read a tick needs.
 #[derive(Debug, Default)]
 struct SyncClock {
@@ -1063,14 +1074,17 @@ async fn refresh_loop(
                 if let Err(error) = &folder_chats {
                     crate::diagnostics::record(format!("sync: folder chats unavailable: {error}"));
                 }
-                // A transient folder-chat failure must shorten the next full read the same
-                // way a failed folder list does. Recording success here would wait out the
-                // live interval (ten minutes) before trying the missing chats again.
+                // A transient folder or folder-chat failure shortens the next full read so
+                // missing chats/folders recover on REFRESH_INTERVAL. A persistent HTTP 404
+                // from the folder service is non-transient and must not stall SyncClock into
+                // running Resync::Full on every refresh interval.
+                let folders_settled =
+                    folders.is_ok() || folders.as_ref().is_err_and(is_folder_not_found);
                 clock.record(
                     resync,
                     started,
                     true,
-                    folders.is_ok() && matches!(folder_chats, Ok(true)),
+                    folders_settled && matches!(folder_chats, Ok(true)),
                 );
                 match folders {
                     Ok(_) if resync == Resync::Full => {
@@ -1510,17 +1524,30 @@ async fn handle_message_event(
     events: EventSender,
     event: MessageEvent,
 ) {
+    let initial_resync = event_resync(&event.kind, false);
+    if let Some(resync) = initial_resync {
+        let _ = nudge.send(resync);
+    }
     let Some(plan) = refresh_plan(&event) else {
-        if let Some(resync) = event_resync(&event.kind, false) {
-            let _ = nudge.send(resync);
-        }
         return;
     };
     let outcome = match &plan {
         RefreshPlan::Newer { conversation_id }
         | RefreshPlan::Arrival {
             conversation_id, ..
-        } => engine.fetch_newer(conversation_id).await.map(|_| ()),
+        } => match engine.fetch_newer_messages(conversation_id).await {
+            Ok(mut delta) => {
+                let enrich_engine = engine.clone();
+                let conversation_id = conversation_id.clone();
+                tokio::spawn(async move {
+                    enrich_engine
+                        .enrich_conversation(&conversation_id, &mut delta)
+                        .await;
+                });
+                Ok(())
+            }
+            Err(error) => Err(error),
+        },
         RefreshPlan::Message {
             conversation_id,
             message_id,
@@ -1530,7 +1557,9 @@ async fn handle_message_event(
             .map(|_| ()),
     };
     let unknown = matches!(outcome, Err(teams_core::Error::UnknownConversation(_)));
-    if let Some(resync) = event_resync(&event.kind, unknown) {
+    if initial_resync.is_none()
+        && let Some(resync) = event_resync(&event.kind, unknown)
+    {
         let _ = nudge.send(resync);
     }
     if let (
@@ -1770,71 +1799,97 @@ mod tests {
     }
 
     #[test]
-    fn sync_clock_reads_fully_every_two_minutes_until_live() {
+    fn sync_clock_reads_fully_on_refresh_interval_until_live() {
         let start = Instant::now();
         let mut clock = SyncClock::default();
         assert_eq!(clock.due(false, start), Some(Resync::Full));
         clock.record(Resync::Full, start, true, true);
-        assert_eq!(clock.due(false, after(start, 60)), None);
-        assert_eq!(clock.due(false, after(start, 119)), Some(Resync::Full));
+        assert_eq!(clock.due(false, after(start, 30)), None);
+        assert_eq!(clock.due(false, after(start, 45)), Some(Resync::Full));
     }
 
     #[test]
-    fn sync_clock_reads_the_chat_list_every_three_minutes_and_all_every_ten_while_live() {
+    fn sync_clock_reads_the_chat_list_every_minute_and_all_every_ten_while_live() {
         let start = Instant::now();
         let mut clock = SyncClock::default();
         assert_eq!(clock.due(true, start), Some(Resync::Full));
         clock.record(Resync::Full, start, true, true);
-        assert_eq!(clock.due(true, after(start, 120)), None);
-        assert_eq!(clock.due(true, after(start, 180)), Some(Resync::Chats));
-        clock.record(Resync::Chats, after(start, 180), true, false);
-        assert_eq!(clock.due(true, after(start, 300)), None);
-        assert_eq!(clock.due(true, after(start, 360)), Some(Resync::Chats));
+        assert_eq!(clock.due(true, after(start, 45)), None);
+        assert_eq!(clock.due(true, after(start, 60)), Some(Resync::Chats));
+        clock.record(Resync::Chats, after(start, 60), true, false);
+        assert_eq!(clock.due(true, after(start, 105)), None);
+        assert_eq!(clock.due(true, after(start, 120)), Some(Resync::Chats));
         // A chat list read for a new message counts too.
-        clock.record(Resync::Chats, after(start, 340), true, false);
-        assert_eq!(clock.due(true, after(start, 360)), None);
+        clock.record(Resync::Chats, after(start, 100), true, false);
+        assert_eq!(clock.due(true, after(start, 120)), None);
         assert_eq!(clock.due(true, after(start, 599)), Some(Resync::Full));
     }
 
     #[test]
-    fn a_failed_chat_list_read_is_tried_again_after_two_minutes_while_live() {
+    fn a_failed_chat_list_read_is_tried_again_after_refresh_interval_while_live() {
         let start = Instant::now();
         let mut clock = SyncClock::default();
         clock.record(Resync::Full, start, true, true);
-        clock.record(Resync::Chats, after(start, 180), false, false);
-        assert_eq!(clock.due(true, after(start, 240)), None);
-        assert_eq!(clock.due(true, after(start, 299)), Some(Resync::Chats));
+        clock.record(Resync::Chats, after(start, 60), false, false);
+        assert_eq!(clock.due(true, after(start, 90)), None);
+        assert_eq!(clock.due(true, after(start, 105)), Some(Resync::Chats));
     }
 
     #[test]
-    fn a_failed_folder_chat_fill_retries_the_full_read_after_two_minutes_while_live() {
+    fn a_failed_folder_chat_fill_retries_the_full_read_after_refresh_interval_while_live() {
         let start = Instant::now();
         let mut clock = SyncClock::default();
         clock.record(Resync::Full, start, true, true);
         // The chat list and folders succeeded; filling a folder chat did not.
         clock.record(Resync::Full, after(start, 600), true, false);
-        assert_eq!(clock.due(true, after(start, 660)), None);
+        assert_eq!(clock.due(true, after(start, 630)), None);
         assert_eq!(
-            clock.due(true, after(start, 719)),
+            clock.due(true, after(start, 645)),
             Some(Resync::Full),
             "ten minutes would leave the missing chat out until the live interval"
         );
     }
 
     #[test]
-    fn a_failed_full_read_is_tried_again_on_the_two_minute_cadence_while_live() {
+    fn a_failed_full_read_is_tried_again_on_the_refresh_interval_while_live() {
         let start = Instant::now();
         let mut clock = SyncClock::default();
         clock.record(Resync::Full, start, true, true);
-        // A reconnect asks for a full read 2 minutes in, and its folder read fails.
-        clock.record(Resync::Full, after(start, 120), true, false);
-        assert_eq!(clock.due(true, after(start, 180)), None);
-        assert_eq!(clock.due(true, after(start, 240)), Some(Resync::Full));
+        // A reconnect asks for a full read 45s in, and its folder read fails transiently.
+        clock.record(Resync::Full, after(start, 45), true, false);
+        assert_eq!(clock.due(true, after(start, 75)), None);
+        assert_eq!(clock.due(true, after(start, 90)), Some(Resync::Full));
         // The chat list failing fails the full read too.
-        clock.record(Resync::Full, after(start, 240), false, false);
-        assert_eq!(clock.due(true, after(start, 360)), Some(Resync::Full));
-        clock.record(Resync::Full, after(start, 360), true, true);
-        assert_eq!(clock.due(true, after(start, 480)), None);
+        clock.record(Resync::Full, after(start, 90), false, false);
+        assert_eq!(clock.due(true, after(start, 135)), Some(Resync::Full));
+        clock.record(Resync::Full, after(start, 135), true, true);
+        assert_eq!(clock.due(true, after(start, 180)), None);
+    }
+
+    #[test]
+    fn folder_not_found_detection_matches_http_404_only() {
+        assert!(is_folder_not_found(&teams_core::Error::Folders(
+            "HTTP 404: null (csa); HTTP 404: null (csa)".into()
+        )));
+        assert!(is_folder_not_found(&teams_core::Error::Graph(
+            graph::Error::Session(session::Error::Api {
+                status: 404,
+                url: String::new(),
+                message: String::new(),
+                body: Box::new(serde_json::Value::Null),
+            })
+        )));
+        assert!(!is_folder_not_found(&teams_core::Error::Folders(
+            "HTTP 503: unavailable".into()
+        )));
+        assert!(!is_folder_not_found(&teams_core::Error::Graph(
+            graph::Error::Session(session::Error::Api {
+                status: 500,
+                url: String::new(),
+                message: String::new(),
+                body: Box::new(serde_json::Value::Null),
+            })
+        )));
     }
 
     #[test]

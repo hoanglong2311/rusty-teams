@@ -2484,10 +2484,13 @@ impl AppState {
                 self.rekey_chat(&old_id, new_id, kept_target_draft, cx);
             }
             BackendEvent::Core(CoreEvent::ActivityChanged) => cx.emit(AppEvent::Activity),
-            BackendEvent::Core(
-                CoreEvent::MessagesChanged { conversation_id }
-                | CoreEvent::ReceiptsChanged { conversation_id },
-            ) => {
+            BackendEvent::Core(CoreEvent::MessagesChanged { conversation_id }) => {
+                self.clear_typists_who_sent(&conversation_id, cx);
+                self.refresh_language_stamps(&conversation_id, cx);
+                self.reload_sidebar_after_sync(cx);
+                cx.emit(AppEvent::Messages(conversation_id));
+            }
+            BackendEvent::Core(CoreEvent::ReceiptsChanged { conversation_id }) => {
                 self.clear_typists_who_sent(&conversation_id, cx);
                 self.refresh_language_stamps(&conversation_id, cx);
                 cx.emit(AppEvent::Messages(conversation_id));
