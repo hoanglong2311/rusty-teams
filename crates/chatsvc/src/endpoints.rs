@@ -435,8 +435,7 @@ fn discover_from_region_gtms(gtms: &Value) -> Option<DiscoveredFields> {
     ]
     .into_iter()
     .filter_map(str_field)
-    .find_map(|raw| clean_service_url(raw, &CHATSVC_SERVICE_HOSTS))
-    .map(|url| strip_api_version_suffix(&url));
+    .find_map(clean_csa_url);
 
     let chatsvc = ["chatServiceAfd", "chatService"]
         .into_iter()
@@ -620,6 +619,27 @@ fn clean_service_url(raw: &str, rules: &[HostRule]) -> Option<String> {
     } else {
         Some(format!("https://{host}{path}"))
     }
+}
+
+fn clean_csa_url(raw: &str) -> Option<String> {
+    let url = clean_service_url(raw, &CHATSVC_SERVICE_HOSTS)?;
+    let stripped = strip_api_version_suffix(&url);
+    let parsed = Url::parse(&stripped).ok()?;
+    let lower_path = parsed.path().to_ascii_lowercase();
+    let rest = lower_path.strip_prefix("/api/csa/")?;
+    let mut segments = rest.split('/').filter(|segment| !segment.is_empty());
+    let region = segments.next()?;
+    // Reject extra unstripped segments (e.g. `/api/csa/apac/v1` or `/api/csa/api/v1`) and
+    // invalid region slugs so `rewrite_url` never produces malformed CSA paths.
+    if segments.next().is_some()
+        || region == "api"
+        || !region
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return None;
+    }
+    Some(stripped)
 }
 
 fn strip_api_version_suffix(value: &str) -> String {
@@ -1149,5 +1169,29 @@ mod tests {
             endpoints.fabric,
             "https://teams.cloud.microsoft/fabric/amer"
         );
+    }
+
+    #[test]
+    fn skips_csa_candidates_without_api_csa_region_prefix() {
+        let gtms = json!({
+            "chatServiceAggregator": "https://teams.cloud.microsoft/api/v1/teams",
+            "teamsAndChannelsService": "https://teams.cloud.microsoft/api/csa/apac/api/v1/teams"
+        });
+        let endpoints = from_region_gtms(&gtms).unwrap();
+        assert_eq!(endpoints.csa, "https://teams.cloud.microsoft/api/csa/apac");
+
+        let inferred_gtms = json!({
+            "chatServiceAggregator": "https://teams.cloud.microsoft/api/csa/api/v1/teams",
+            "chatServiceAfd": "https://teams.cloud.microsoft/api/chatsvc/apac"
+        });
+        let inferred = from_region_gtms(&inferred_gtms).unwrap();
+        assert_eq!(inferred.csa, "https://teams.cloud.microsoft/api/csa/apac");
+
+        let root_only = json!({
+            "chatServiceAggregator": "https://teams.cloud.microsoft/api/v1",
+            "middleTier": "https://teams.cloud.microsoft/api/mt/part/apac-01"
+        });
+        let fallback = from_region_gtms(&root_only).unwrap();
+        assert_eq!(fallback.csa, "https://teams.cloud.microsoft/api/csa/emea");
     }
 }

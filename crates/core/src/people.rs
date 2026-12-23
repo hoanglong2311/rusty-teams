@@ -23,6 +23,7 @@ const CHAT_APPS_TIMEOUT: Duration = Duration::from_secs(3);
 const CHAT_APPS_TTL: Duration = Duration::from_secs(300);
 const CHAT_APPS_RETRY: Duration = Duration::from_secs(30);
 const GROUP_CHAT_KIND: &str = "group";
+const ONE_ON_ONE_CHAT_KIND: &str = "oneOnOne";
 pub const EVERYONE_MENTION_TEXT: &str = "Everyone";
 
 // A Teams session can read channels without the separate Graph scopes for
@@ -242,18 +243,24 @@ impl<R: Remote> SyncEngine<R> {
                 .channel_candidates(team_id, conversation_id, &query, &my_user_id, limit)
                 .await;
         }
-        let mut seen: HashSet<String> = HashSet::from([my_user_id]);
+        let is_one_on_one = self
+            .store
+            .chat(conversation_id)?
+            .is_some_and(|chat| chat.kind.eq_ignore_ascii_case(ONE_ON_ONE_CHAT_KIND));
 
         let apps = self.mentionable_apps(conversation_id).await;
         let everyone = ranked(self.everyone_entry(conversation_id)?.into_iter(), &query);
+        let mut local_seen: HashSet<String> = HashSet::from([my_user_id.clone()]);
+        let mut member_ids: HashSet<String> = HashSet::new();
         // A bot member, such as the partner of a 1:1 bot chat, is mentioned only as a bot. Its app
         // lists it when known; otherwise it is offered by its member name and sent without an app id.
-        let people = self
+        let people: Vec<MentionCandidate> = self
             .local_people(conversation_id)?
             .into_iter()
-            .filter(|person| seen.insert(person.user_id.clone()))
+            .filter(|person| local_seen.insert(person.user_id.clone()))
             .filter_map(|person| {
                 if !is_bot_id(&person.user_id) {
+                    member_ids.insert(person.user_id.clone());
                     return Some(MentionCandidate::Person(person));
                 }
                 (!apps.iter().any(|app| app.has_bot(&person.user_id))).then(|| {
@@ -265,27 +272,82 @@ impl<R: Remote> SyncEngine<R> {
                         icon_url: None,
                     }
                 })
-            });
+            })
+            .collect();
         let mut candidates = ranked(apps.iter().filter_map(bot_candidate).chain(people), &query);
         // Below the members, like Teams, and never cut off by a long member list.
         candidates.truncate(limit.saturating_sub(everyone.len()));
         candidates.extend(everyone);
+        // Only people already in `candidates` (plus ourselves) count as shown; a member whose
+        // local display name missed a UPN/alias query can still be matched via directory search.
+        let mut shown: HashSet<String> = HashSet::from([my_user_id]);
+        for candidate in &candidates {
+            if let MentionCandidate::Person(person) = candidate {
+                shown.insert(person.user_id.clone());
+            }
+        }
         let local_people = candidates
             .iter()
             .filter(|candidate| matches!(candidate, MentionCandidate::Person(_)))
             .count();
         if query.chars().count() >= DIRECTORY_MIN_QUERY_CHARS
             && local_people < limit
+            && (!is_one_on_one || local_people < member_ids.len())
             && let Ok(users) = self.search_people(&query).await
         {
-            let directory = users
-                .into_iter()
+            let mut matched_members = Vec::new();
+            let mut other_directory = Vec::new();
+            for user in users {
+                let is_member = member_ids.contains(&user.id);
+                // 1:1 private chats only mention their own members (matching Teams),
+                // using directory search solely to resolve UPN/alias queries for those members.
+                if is_one_on_one && !is_member {
+                    continue;
+                }
                 // A typed address names one account; that hit stays whatever it lacks.
-                .filter(|user| query.contains('@') || has_mail_address(user))
-                .filter(|user| seen.insert(user.id.clone()))
-                .map(directory_person)
-                .map(MentionCandidate::Person);
-            candidates.extend(ranked(directory, &query));
+                if !is_member && !query.contains('@') && !has_mail_address(&user) {
+                    continue;
+                }
+                if !shown.insert(user.id.clone()) {
+                    continue;
+                }
+                let mut person = directory_person(user);
+                if is_member {
+                    person.source = PersonSource::Member;
+                    let candidate = MentionCandidate::Person(person);
+                    if let Some(tier) = match_tier(&candidate, &query) {
+                        matched_members.push((tier, candidate));
+                    } else if is_one_on_one {
+                        matched_members.push((DIRECTORY_MATCH_TIER, candidate));
+                    }
+                } else {
+                    other_directory.push(MentionCandidate::Person(person));
+                }
+            }
+            if !matched_members.is_empty() {
+                matched_members.sort_by_key(|(tier, _)| *tier);
+                let everyone_pos = candidates
+                    .iter()
+                    .position(|candidate| matches!(candidate, MentionCandidate::Everyone { .. }))
+                    .unwrap_or(candidates.len());
+                let everyone_count = candidates
+                    .iter()
+                    .filter(|candidate| matches!(candidate, MentionCandidate::Everyone { .. }))
+                    .count();
+                let room_before_everyone = limit
+                    .saturating_sub(everyone_count)
+                    .saturating_sub(everyone_pos);
+                candidates.splice(
+                    everyone_pos..everyone_pos,
+                    matched_members
+                        .into_iter()
+                        .take(room_before_everyone)
+                        .map(|(_, candidate)| candidate),
+                );
+            }
+            if !is_one_on_one {
+                candidates.extend(ranked(other_directory.into_iter(), &query));
+            }
         }
         candidates.truncate(limit);
         Ok(candidates)
@@ -713,13 +775,21 @@ fn has_mail_address(user: &User) -> bool {
 }
 
 fn directory_person(user: User) -> PersonCandidate {
+    let mail = user
+        .mail
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            user.user_principal_name
+                .clone()
+                .filter(|value| !value.trim().is_empty())
+        });
     PersonCandidate {
         display_name: user
             .display_name
-            .or_else(|| user.mail.clone())
+            .or_else(|| mail.clone())
             .or(user.user_principal_name)
             .unwrap_or_default(),
-        mail: user.mail,
+        mail,
         job_title: user.job_title,
         user_id: user.id,
         source: PersonSource::Directory,
@@ -731,6 +801,51 @@ const DIRECTORY_MATCH_TIER: u8 = 5;
 
 fn normalized(query: &str) -> String {
     query.trim().trim_start_matches('@').trim().to_lowercase()
+}
+
+fn fold_diacritics(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\u{0300}'..='\u{036F}') {
+            continue;
+        }
+        let mapped = match ch {
+            'á' | 'à' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ấ' | 'ầ'
+            | 'ẩ' | 'ẫ' | 'ậ' | 'ä' | 'å' => 'a',
+            'é' | 'è' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' | 'ë' => {
+                'e'
+            }
+            'í' | 'ì' | 'ỉ' | 'ĩ' | 'ị' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ớ' | 'ờ'
+            | 'ở' | 'ỡ' | 'ợ' | 'ö' | 'ø' => 'o',
+            'ú' | 'ù' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' | 'û' | 'ü' => {
+                'u'
+            }
+            'ý' | 'ỳ' | 'ỷ' | 'ỹ' | 'ỵ' | 'ÿ' => 'y',
+            'đ' => 'd',
+            'ñ' => 'n',
+            'ç' => 'c',
+            other => other,
+        };
+        out.push(mapped);
+    }
+    out
+}
+
+fn match_tier_text(haystack: &str, query: &str) -> Option<u8> {
+    if haystack.starts_with(query) {
+        return Some(0);
+    }
+    if haystack
+        .split(|character: char| !character.is_alphanumeric())
+        .any(|word| word.starts_with(query))
+    {
+        return Some(1);
+    }
+    if haystack.contains(query) {
+        return Some(2);
+    }
+    None
 }
 
 /// Keeps matches only. Best match first, the incoming order breaks ties.
@@ -750,17 +865,15 @@ fn match_tier(candidate: &MentionCandidate, query: &str) -> Option<u8> {
         return Some(0);
     }
     let name = candidate.display_name().to_lowercase();
-    if name.starts_with(query) {
-        return Some(0);
+    if let Some(tier) = match_tier_text(&name, query) {
+        return Some(tier);
     }
-    if name
-        .split(|character: char| !character.is_alphanumeric())
-        .any(|word| word.starts_with(query))
+    let folded_name = fold_diacritics(&name);
+    let folded_query = fold_diacritics(query);
+    if !folded_query.is_empty()
+        && let Some(tier) = match_tier_text(&folded_name, &folded_query)
     {
-        return Some(1);
-    }
-    if name.contains(query) {
-        return Some(2);
+        return Some(tier);
     }
     let MentionCandidate::Person(person) = candidate else {
         return None;
@@ -840,6 +953,34 @@ mod tests {
             "ada",
         );
         assert_eq!(names(ranked), ["Ada", "Zed"]);
+    }
+
+    #[test]
+    fn ascii_query_matches_diacritic_display_names() {
+        let ranked_m = ranked(
+            [
+                person("1", "Mạnh. Trần Văn (4)", None),
+                person("2", "Đức Phạm", None),
+                person("3", "Other Person", None),
+            ]
+            .into_iter(),
+            "manh",
+        );
+        assert_eq!(names(ranked_m), ["Mạnh. Trần Văn (4)"]);
+
+        let ranked_d = ranked(
+            [
+                person("1", "Mạnh. Trần Văn (4)", None),
+                person("2", "Đức Phạm", None),
+            ]
+            .into_iter(),
+            "duc",
+        );
+        assert_eq!(names(ranked_d), ["Đức Phạm"]);
+
+        // Combining-mark-only queries must not fold to "" and match every candidate.
+        let combining_only = ranked([person("1", "Ada Example", None)].into_iter(), "\u{0301}");
+        assert!(combining_only.is_empty());
     }
 
     #[test]

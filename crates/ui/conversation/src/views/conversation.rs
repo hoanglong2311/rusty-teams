@@ -330,6 +330,8 @@ pub struct ConversationView {
     reply_composer: Option<Entity<Composer>>,
     reply_root: Option<String>,
     reply_drafts: HashMap<String, Outgoing>,
+    edit_composer: Option<Entity<Composer>>,
+    edit_message_id: Option<String>,
     feed_stash: Option<FeedStash>,
     feed_rows_seen: Rc<Cell<usize>>,
     feed_at_top: bool,
@@ -1048,6 +1050,8 @@ impl ConversationView {
             reply_composer: None,
             reply_root: None,
             reply_drafts: HashMap::new(),
+            edit_composer: None,
+            edit_message_id: None,
             feed_stash: None,
             feed_rows_seen: Rc::new(Cell::new(usize::MAX)),
             feed_at_top: true,
@@ -1396,7 +1400,7 @@ impl ConversationView {
             ComposerEvent::EditLast => self.edit_last_own(window, cx),
             ComposerEvent::FocusMessages => window.focus(&self.focus_handle, cx),
             ComposerEvent::Typing(active) => self.send_typing(*active, cx),
-            ComposerEvent::Edited => {}
+            ComposerEvent::Edited | ComposerEvent::CancelEdit => {}
             ComposerEvent::ClosePost => self.cancel_new_post(window, cx),
             ComposerEvent::RestorePost(subject) => {
                 self.restore_new_post(subject.clone(), window, cx)
@@ -2102,6 +2106,7 @@ impl Render for ConversationView {
             highlighted: self.highlighted_message.clone(),
             drafting,
             reply_editor: self.reply_root.clone().zip(self.reply_composer.clone()),
+            inline_editor: self.edit_message_id.clone().zip(self.edit_composer.clone()),
             timeline: self.timeline_bounds.clone(),
             agent_runs: self.agent_runs.clone(),
             reaction_proposals: self.reaction_proposals.clone(),
@@ -2138,6 +2143,30 @@ impl Render for ConversationView {
                 let rows = rows.borrow();
                 let row = match rows.get(index) {
                     Some(Row::Message(message)) => {
+                        if !message.deleted
+                            && let Some((editing_id, editor)) = &env.inline_editor
+                            && editing_id == &message.key
+                        {
+                            let right_aligned =
+                                message.own && comfy && !crate::views::xmas::flat_layout(cx);
+                            let wrapper = h_flex()
+                                .id(ElementId::Name(
+                                    format!("inline-edit-{}", message.key).into(),
+                                ))
+                                .w_full()
+                                .px(px(20.))
+                                .py(px(6.))
+                                .when(right_aligned, |row| row.justify_end())
+                                .when(!right_aligned, |row| row.pl(px(56.)))
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .max_w(px(560.))
+                                        .child(editor.clone()),
+                                );
+                            return wrapper.into_any_element();
+                        }
                         let actions = env.message_actions(message, window, cx);
                         if !message.series.has_prev
                             && message.call.is_none()
@@ -2145,8 +2174,7 @@ impl Render for ConversationView {
                         {
                             env.request_author_presence(message, cx);
                         }
-                        let rendered =
-                            render_message_row(message, index, actions, &env.app, cx);
+                        let rendered = render_message_row(message, index, actions, &env.app, cx);
                         if message.thread_reply_count > 0 {
                             let count = message.thread_reply_count;
                             let label = if count == 1 {
@@ -2159,8 +2187,7 @@ impl Render for ConversationView {
                             };
                             let view = env.view.clone();
                             let root_id = message.key.clone();
-                            let right_aligned =
-                                message.own && !crate::views::xmas::flat_layout(cx);
+                            let right_aligned = message.own && !crate::views::xmas::flat_layout(cx);
                             v_flex()
                                 .w_full()
                                 .child(rendered)
@@ -4093,7 +4120,12 @@ mod tests {
             call_event_json: None,
             sender_application_id: None,
         };
-        let mut records = vec![make("old-root", chrono::Duration::zero(), None, Some("Old topic"))];
+        let mut records = vec![make(
+            "old-root",
+            chrono::Duration::zero(),
+            None,
+            Some("Old topic"),
+        )];
         for idx in 1..=5 {
             records.push(make(
                 &format!("newer-{idx}"),

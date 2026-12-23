@@ -38,6 +38,7 @@ pub(super) struct RenderEnv {
     pub highlighted: Option<String>,
     pub drafting: bool,
     pub reply_editor: Option<(String, Entity<Composer>)>,
+    pub inline_editor: Option<(String, Entity<Composer>)>,
     pub timeline: TimelineBounds,
     pub agent_runs: Rc<RefCell<HashMap<String, AgentRun>>>,
     pub reaction_proposals: Rc<RefCell<HashMap<String, ReactionProposal>>>,
