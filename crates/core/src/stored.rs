@@ -491,15 +491,41 @@ pub fn images(record: &MessageRecord) -> Vec<ImageRef> {
     found
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreservedMedia {
+    pub src: String,
+    pub html: String,
+    pub is_video: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EditPreserved {
     pub images_html: String,
+    pub media: Vec<PreservedMedia>,
     pub quote_html: String,
     pub files: Vec<graph::FileReference>,
     pub kept: Vec<graph::KeptAttachment>,
 }
 
 impl EditPreserved {
+    /// Returns a copy with the media items at `removed` indices dropped from `media` and `images_html`.
+    pub fn without_removed_media(mut self, removed: &[usize]) -> Self {
+        if removed.is_empty() {
+            return self;
+        }
+        let mut kept_media = Vec::with_capacity(self.media.len());
+        let mut images_html = String::new();
+        for (index, item) in self.media.into_iter().enumerate() {
+            if !removed.contains(&index) {
+                images_html.push_str(&item.html);
+                kept_media.push(item);
+            }
+        }
+        self.media = kept_media;
+        self.images_html = images_html;
+        self
+    }
+
     /// Keep the attachment markers the renderer and the next edit match against the stored metadata.
     pub fn wrap_body_html(&self, text_html: &str) -> String {
         let mut html = self.quote_html.clone();
@@ -585,7 +611,13 @@ pub fn edit_preserved(record: &MessageRecord) -> EditPreserved {
             }
             "img" | "video" if !is_emoji => {
                 if let Some(html) = preserved_media(element) {
+                    let src = value.attr("src").unwrap_or_default().trim().to_owned();
                     preserved.images_html.push_str(&html);
+                    preserved.media.push(PreservedMedia {
+                        src,
+                        html,
+                        is_video: value.name() == "video",
+                    });
                 }
             }
             "attachment" => tag_ids.extend(value.attr("id")),
@@ -1693,6 +1725,28 @@ mod tests {
         assert!(
             preserved.images_html.find(clip).unwrap() < preserved.images_html.find("?b").unwrap()
         );
+    }
+
+    #[test]
+    fn without_removed_media_drops_selected_images() {
+        let first = "https://eu-api.asm.skype.com/v1/objects/0-a/views/imgo";
+        let second = "https://eu-api.asm.skype.com/v1/objects/0-b/views/imgo";
+        let original = record(
+            &format!(r#"<p>caption</p><p><img src="{first}"></p><p><img src="{second}"></p>"#),
+            "[]",
+        );
+        let preserved = edit_preserved(&original);
+        assert_eq!(preserved.media.len(), 2);
+
+        let kept_second = preserved.clone().without_removed_media(&[0]);
+        assert_eq!(kept_second.media.len(), 1);
+        assert_eq!(kept_second.media[0].src, second);
+        assert!(!kept_second.images_html.contains(first));
+        assert!(kept_second.images_html.contains(second));
+
+        let kept_none = preserved.without_removed_media(&[0, 1]);
+        assert!(kept_none.media.is_empty());
+        assert!(kept_none.images_html.is_empty());
     }
 
     const QUOTED_HTML: &str =

@@ -10,6 +10,7 @@ use crate::activity_center::ActivityCenter;
 use crate::agents::{AgentRuns, runs_handle};
 use crate::app_state::{AppEvent, AppState};
 use crate::i18n::tr;
+use crate::settings_section::SettingsSection;
 use crate::sidebar_model::{any_unread_channel, unread_chat_count};
 use crate::theme;
 use app_ui_kit::layout::{RAIL_ITEM_WIDTH, RAIL_WIDTH};
@@ -254,6 +255,49 @@ impl RailView {
         let runs = self.runs.as_ref()?;
         crate::agents::agents_enabled(cx).then(|| runs.read(cx).running_count())
     }
+
+    fn settings_button(&self) -> AnyElement {
+        let label = tr("common.settings");
+        let tooltip: SharedString = match keys_for_label("Settings") {
+            Some(keys) => format!("{label} ({keys})").into(),
+            None => label.clone().into(),
+        };
+        let state = self.state.clone();
+        div()
+            .id("rail-settings")
+            .relative()
+            .w(px(RAIL_ITEM_WIDTH))
+            .h(px(ITEM_HEIGHT))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .pt(px(2.))
+            .gap(px(4.))
+            .rounded(px(10.))
+            .cursor_pointer()
+            .hover(|button| button.bg(theme::row_hover()))
+            .child(icon(IconName::Settings, ICON_SIZE, theme::text_muted()))
+            .child(
+                div()
+                    .max_w(px(RAIL_ITEM_WIDTH - 2. * LABEL_INSET))
+                    .truncate()
+                    .h(px(LABEL_HEIGHT))
+                    .text_size(px(9.))
+                    .line_height(px(LABEL_HEIGHT))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::text_muted())
+                    .child(label),
+            )
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .on_click(move |_, _, cx| {
+                state.update(cx, |state, cx| {
+                    state.open_settings(SettingsSection::General, cx);
+                });
+            })
+            .into_any_element()
+    }
 }
 
 fn rail_event(event: &AppEvent) -> bool {
@@ -330,7 +374,10 @@ impl Render for RailView {
             .items_center()
             .gap(px(2.))
             .pt(px(0.))
+            .pb(px(8.))
             .children(items.iter().map(|item| self.item(item, item.tab == active)))
+            .child(div().flex_1())
+            .child(self.settings_button())
     }
 }
 

@@ -1061,8 +1061,29 @@ impl<R: Remote> SyncEngine<R> {
         mentions: &[MentionInput],
         subject: Option<&str>,
     ) -> Result<()> {
+        self.edit_post_html_without_media(conversation_id, message_id, html, mentions, subject, &[])
+            .await
+    }
+
+    /// Like [`Self::edit_post_html`], but drops preserved inline images/videos at `removed_media` indices.
+    pub async fn edit_post_html_without_media(
+        &self,
+        conversation_id: &str,
+        message_id: &str,
+        html: &str,
+        mentions: &[MentionInput],
+        subject: Option<&str>,
+        removed_media: &[usize],
+    ) -> Result<()> {
         let clear_subject = self
-            .write_edited_post(conversation_id, message_id, html, mentions, subject)
+            .write_edited_post(
+                conversation_id,
+                message_id,
+                html,
+                mentions,
+                subject,
+                removed_media,
+            )
             .await?;
         self.refresh_edited_post(conversation_id, message_id, clear_subject)
             .await
@@ -1078,7 +1099,7 @@ impl<R: Remote> SyncEngine<R> {
         subject: Option<&str>,
     ) -> Result<()> {
         let clear_subject = self
-            .write_edited_post(conversation_id, message_id, html, mentions, subject)
+            .write_edited_post(conversation_id, message_id, html, mentions, subject, &[])
             .await?;
         let _ = self
             .refresh_edited_post(conversation_id, message_id, clear_subject)
@@ -1093,6 +1114,7 @@ impl<R: Remote> SyncEngine<R> {
         html: &str,
         mentions: &[MentionInput],
         subject: Option<&str>,
+        removed_media: &[usize],
     ) -> Result<bool> {
         let conversation = self.resolve(conversation_id).await?;
         let (mut html, mentions) = match conversation {
@@ -1110,7 +1132,8 @@ impl<R: Remote> SyncEngine<R> {
             .messages_by_id(conversation_id, &[message_id.to_owned()])?
             .remove(message_id)
         {
-            let preserved = crate::stored::edit_preserved(&record);
+            let preserved =
+                crate::stored::edit_preserved(&record).without_removed_media(removed_media);
             if !preserved.quote_html.is_empty() {
                 html = format!("{}{html}", preserved.quote_html);
             }

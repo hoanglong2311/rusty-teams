@@ -65,7 +65,7 @@ use super::submitted_text::submitted_text;
 use crate::app_state::{AppEvent, AppState};
 use crate::emoji;
 use crate::i18n::tr;
-pub use crate::outgoing::{EditPreview, Outgoing, ReplyPreview};
+pub use crate::outgoing::{EditPreservedMedia, EditPreview, Outgoing, ReplyPreview};
 #[cfg(test)]
 use crate::remote_image::RemoteImage;
 use crate::theme;
@@ -1079,7 +1079,7 @@ impl Composer {
     fn popup_is_open(&self) -> bool {
         self.slash_popup
             .as_ref()
-            .is_some_and(|popup| !popup.commands.is_empty())
+            .is_some_and(|popup| !popup.is_empty())
             || self.emoji_popup.is_some()
             || self
                 .popup
@@ -1392,10 +1392,23 @@ impl Composer {
 
     fn can_send(&self, cx: &App) -> bool {
         let has_text = !self.is_draft_blank(cx);
-        if self.editing.is_some() {
-            return has_text;
+        if let Some(edit) = &self.editing {
+            return has_text || !edit.preserved_media.is_empty();
         }
         (has_text || self.has_attachments(cx)) && !self.tray.blocks_send()
+    }
+
+    pub(super) fn remove_edit_media(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(edit) = self.editing.as_mut() else {
+            return;
+        };
+        let before = edit.preserved_media.len();
+        edit.preserved_media.retain(|item| item.index != index);
+        if edit.preserved_media.len() < before && !edit.removed_media.contains(&index) {
+            edit.removed_media.push(index);
+            cx.emit(ComposerEvent::Edited);
+            cx.notify();
+        }
     }
 
     fn has_attachments(&self, cx: &App) -> bool {

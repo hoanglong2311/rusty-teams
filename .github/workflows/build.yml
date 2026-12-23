@@ -115,7 +115,7 @@ jobs:
           TEAMS_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           set -euo pipefail
-          app="target/aarch64-apple-darwin/release/Rusty Teams.app"
+          app="target/aarch64-apple-darwin/release/TeamsMe.app"
           zip="target/aarch64-apple-darwin/release/teams-macos.zip"
           codesign --verify --deep --strict --verbose=2 "$app"
           cargo_ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"

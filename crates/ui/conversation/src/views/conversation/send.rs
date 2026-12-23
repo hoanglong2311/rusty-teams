@@ -1,6 +1,6 @@
 use super::*;
 
-use super::super::composer::{EditPreview, Outgoing, ReplyPreview};
+use super::super::composer::{EditPreservedMedia, EditPreview, Outgoing, ReplyPreview};
 use crate::app_state::Selection;
 use crate::notice::short_error;
 use crate::outbox::{
@@ -768,11 +768,24 @@ impl ConversationView {
             Some(Selection::Chat(_))
         );
         let post = !in_chat && self.in_feed() && record.reply_to_id.is_none();
+        let preserved = teams_core::edit_preserved(&record);
+        let preserved_media: Vec<EditPreservedMedia> = preserved
+            .media
+            .iter()
+            .enumerate()
+            .map(|(index, item)| EditPreservedMedia {
+                index,
+                src: item.src.clone(),
+                is_video: item.is_video,
+            })
+            .collect();
         let edit = EditPreview {
             message_id: record.message_id.clone(),
             excerpt: reply_excerpt(&record),
             scheduled: None,
             post,
+            preserved_media,
+            removed_media: Vec::new(),
         };
         let (draft, mut mentions) = if in_chat {
             message_draft_with_mentions(&record)
@@ -961,6 +974,8 @@ impl ConversationView {
                 excerpt: reply_excerpt(&record),
                 scheduled: None,
                 post,
+                preserved_media: Vec::new(),
+                removed_media: Vec::new(),
             }),
             images: Vec::new(),
             files: Vec::new(),
@@ -1029,9 +1044,10 @@ impl ConversationView {
             return;
         }
         let original = self.own_record(&edit.message_id, cx);
+        let removed_media = edit.removed_media.clone();
         let preserved = original
             .as_ref()
-            .map(teams_core::edit_preserved)
+            .map(|record| teams_core::edit_preserved(record).without_removed_media(&removed_media))
             .unwrap_or_default();
         let text_html = outgoing.html();
         if (proposal_id.is_none() || mode.demo)
@@ -1085,12 +1101,13 @@ impl ConversationView {
                         .map_err(|error| short_error(&error));
                 }
                 engine
-                    .edit_post_html(
+                    .edit_post_html_without_media(
                         &conversation_id,
                         &edit.message_id,
                         &text_html,
                         &mentions,
                         subject.as_deref(),
+                        &removed_media,
                     )
                     .await
                     .map_err(|error| short_error(&error))

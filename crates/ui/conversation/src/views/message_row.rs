@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::adaptive_card::cards_view;
+use super::announcement_banner::announcement_banner;
 use super::attachments::{
     FileActions, ImageActions, attachments_view, message_body_with_trailing_room, table_image_width,
 };
@@ -78,6 +79,7 @@ const COMPACT_SERIES_START_GAP: f32 = 4.;
 const COMPACT_SERIES_GAP: f32 = 1.;
 const COMPACT_BUBBLE_PADDING_Y: f32 = 4.;
 pub(super) const BODY_SIZE: f32 = 13.5;
+const SUBJECT_SIZE: f32 = 14.;
 const MAX_WIDTH_RATIO: f32 = 0.7;
 /// A message with a table may take nearly the whole row before the table wraps, as in Teams.
 const TABLE_WIDTH_RATIO: f32 = 0.9;
@@ -395,8 +397,16 @@ fn bubble(
     let slack_flat = crate::views::xmas::flat_layout(cx);
     let right_aligned = is_right_aligned(own, extras.compact) && !slack_flat;
     let corners = row_bubble_corners(own, extras.compact, row.series);
+    let subject = row
+        .subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|subject| !subject.is_empty());
     let jumbo = row.jumbo.as_deref().filter(|_| {
-        !row.deleted && matches!(row.delivery, Delivery::Delivered | Delivery::Sending)
+        subject.is_none()
+            && row.banner.is_none()
+            && !row.deleted
+            && matches!(row.delivery, Delivery::Delivered | Delivery::Sending)
     });
     let mut element = div()
         .id(ElementId::Name(format!("bubble-{index}").into()))
@@ -457,6 +467,18 @@ fn bubble(
     content = content.children(importance_header(row, extras.compact));
     if row.forwarded {
         content = content.child(forwarded_header());
+    }
+    if let Some(banner) = row.banner.as_ref().filter(|_| !row.deleted) {
+        content = content.child(announcement_banner(banner, directory));
+    }
+    if let Some(subject) = subject {
+        content = content.child(
+            div()
+                .text_size(px(SUBJECT_SIZE))
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme::text())
+                .child(subject.to_owned()),
+        );
     }
     let attachments = attachments_view(
         &row.blocks,

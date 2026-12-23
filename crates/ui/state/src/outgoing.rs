@@ -43,12 +43,23 @@ pub struct ReplyPreview {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditPreservedMedia {
+    pub index: usize,
+    pub src: String,
+    pub is_video: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditPreview {
     pub message_id: String,
     pub excerpt: String,
     pub scheduled: Option<DateTime<Utc>>,
     /// The edit shows the subject field of a channel post and saves its value.
     pub post: bool,
+    /// Preserved inline images/videos still attached to the message being edited.
+    pub preserved_media: Vec<EditPreservedMedia>,
+    /// Original indices in `EditPreserved::media` removed by the user during this edit.
+    pub removed_media: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

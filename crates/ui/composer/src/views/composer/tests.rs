@@ -1344,6 +1344,8 @@ mod keys {
                     excerpt: edit.text(),
                     scheduled: None,
                     post: false,
+                    preserved_media: Vec::new(),
+                    removed_media: Vec::new(),
                 });
                 composer.begin_edit(edit, window, cx);
                 composer.cancel_edit(window, cx);
@@ -1628,6 +1630,8 @@ mod keys {
                     excerpt: "edited message".into(),
                     scheduled: None,
                     post: false,
+                    preserved_media: Vec::new(),
+                    removed_media: Vec::new(),
                 });
                 composer.begin_edit(draft, window, cx);
                 composer.set_text("edited message", window, cx);
@@ -3442,6 +3446,8 @@ two https://c.d"
                     excerpt: draft.text(),
                     scheduled: None,
                     post: false,
+                    preserved_media: Vec::new(),
+                    removed_media: Vec::new(),
                 });
                 composer.begin_edit(draft, window, cx);
             });
@@ -3491,6 +3497,8 @@ two https://c.d"
                         excerpt: "old".into(),
                         scheduled: None,
                         post: false,
+                        preserved_media: Vec::new(),
+                        removed_media: Vec::new(),
                     }),
                     images: Vec::new(),
                     files: Vec::new(),
@@ -3545,6 +3553,8 @@ two https://c.d"
                         excerpt: "old body".into(),
                         scheduled: None,
                         post: true,
+                        preserved_media: Vec::new(),
+                        removed_media: Vec::new(),
                     }),
                     images: Vec::new(),
                     files: Vec::new(),
@@ -3941,6 +3951,8 @@ two https://c.d"
                         excerpt: "keep this".into(),
                         scheduled: None,
                         post: false,
+                        preserved_media: Vec::new(),
+                        removed_media: Vec::new(),
                     }),
                     images: Vec::new(),
                     files: Vec::new(),
@@ -4305,6 +4317,8 @@ two https://c.d"
                 excerpt: "original message".into(),
                 scheduled: None,
                 post: false,
+                preserved_media: Vec::new(),
+                removed_media: Vec::new(),
             }),
             images: Vec::new(),
             files: Vec::new(),
