@@ -4,7 +4,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::shortcuts::keys_for_label;
-use super::sidebar::{SidebarTab, SidebarView};
+use super::sidebar::{SidebarTab, SidebarView, tet_in_season};
 use super::widgets::{RAIL_BADGE, badge_pill, filled_icon, icon};
 use crate::activity_center::ActivityCenter;
 use crate::agents::{AgentRuns, runs_handle};
@@ -40,6 +40,24 @@ fn count_badge_for(count: usize) -> RailBadge {
         0 => RailBadge::None,
         count => RailBadge::Count(count.min(u32::MAX as usize) as u32),
     }
+}
+
+/// The seasonal tab sits last of the pages, before Agents.
+fn insert_tet(items: &mut Vec<RailItem>) {
+    let before_agents = items
+        .iter()
+        .position(|item| item.tab == SidebarTab::Agents)
+        .unwrap_or(items.len());
+    items.insert(
+        before_agents,
+        RailItem {
+            tab: SidebarTab::Tet,
+            label: SidebarTab::Tet.title(),
+            shortcut_label: "",
+            icon: IconName::Gift,
+            badge: RailBadge::None,
+        },
+    );
 }
 
 fn rail_items(
@@ -292,7 +310,7 @@ impl Render for RailView {
         } else {
             None
         };
-        let items = rail_items(
+        let mut items = rail_items(
             activity_unread,
             unread_chats as usize,
             channel_dot,
@@ -301,6 +319,9 @@ impl Render for RailView {
             calls,
             agents,
         );
+        if tet_in_season(chrono::Utc::now()) {
+            insert_tet(&mut items);
+        }
         v_flex()
             .debug_selector(|| "shell/islands/rail".into())
             .w(px(RAIL_WIDTH))
@@ -317,7 +338,7 @@ impl Render for RailView {
 mod tests {
     use app_base::ui_locale::apply_locale;
 
-    use super::{RailBadge, count_badge_for, display_label, rail_items, tooltip_text};
+    use super::{RailBadge, count_badge_for, display_label, insert_tet, rail_items, tooltip_text};
     use crate::i18n::tr;
     use crate::views::sidebar::SidebarTab;
 
@@ -442,6 +463,17 @@ mod tests {
                     format!("{} ({modifier}+6)", tr("rail.agents")),
                 ]
             );
+        }
+    }
+
+    #[test]
+    fn the_seasonal_tab_comes_before_agents_or_last() {
+        for (agents, place) in [(Some(0), 5), (None, 5)] {
+            let mut items = rail_items(0, 0, false, true, true, true, agents);
+            let others = items.len();
+            insert_tet(&mut items);
+            assert_eq!(items.len(), others + 1);
+            assert_eq!(items[place].tab, SidebarTab::Tet);
         }
     }
 }

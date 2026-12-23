@@ -20,6 +20,7 @@ pub mod spinner;
 pub mod submitted_text;
 pub mod system_font;
 pub mod theme;
+pub mod vector;
 pub mod widgets;
 pub mod window_corners;
 pub mod zoom;

@@ -11,6 +11,7 @@ pub mod shortcuts_dialog;
 #[cfg(test)]
 mod shortcuts_tests;
 pub mod splash;
+mod tet_page;
 pub(crate) use app_widgets::views::xmas;
 
 #[cfg(test)]
@@ -36,8 +37,8 @@ pub(crate) use app_sidebar::views::{
     activity_panel, downloads_dialog, rail, sidebar, status_menu, status_message_dialog,
     window_zoom,
 };
-pub(crate) use app_ui_kit::widgets;
 #[cfg(test)]
 pub(crate) use app_ui_kit::{reaction_proposal_pill, settings_rows};
+pub(crate) use app_ui_kit::{vector, widgets};
 pub(crate) use app_viewers::views::{image_viewer, lightbox, text_viewer};
 pub(crate) use app_widgets::views::{actions, app_hooks, avatar, shortcuts, title_bar};

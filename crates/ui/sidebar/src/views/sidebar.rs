@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Local, Utc};
+use chrono::{DateTime, Local, TimeZone as _, Utc};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
@@ -118,17 +118,19 @@ pub enum SidebarTab {
     Channels,
     Calendar,
     Calls,
+    Tet,
     Agents,
 }
 
 impl SidebarTab {
-    fn title(self) -> String {
+    pub(super) fn title(self) -> String {
         match self {
             SidebarTab::Activity => tr("rail.activity"),
             SidebarTab::Chats => tr("rail.chat"),
             SidebarTab::Channels => tr("rail.teams"),
             SidebarTab::Calendar => tr("rail.calendar"),
             SidebarTab::Calls => tr("rail.calls"),
+            SidebarTab::Tet => "Tết 2027".to_owned(),
             SidebarTab::Agents => tr("rail.agents"),
         }
     }
@@ -141,6 +143,7 @@ impl SidebarTab {
             SidebarTab::Channels => "channels",
             SidebarTab::Calendar => "calendar",
             SidebarTab::Calls => "calls",
+            SidebarTab::Tet => "tet",
             SidebarTab::Agents => "agents",
         }
     }
@@ -152,11 +155,20 @@ impl SidebarTab {
             SidebarTab::Channels,
             SidebarTab::Calendar,
             SidebarTab::Calls,
+            SidebarTab::Tet,
             SidebarTab::Agents,
         ]
         .into_iter()
         .find(|tab| tab.key() == key)
     }
+}
+
+/// The Tết 2027 tab leaves after the first full moon of the lunar year, 20 February in Vietnam.
+pub fn tet_in_season(now: DateTime<Utc>) -> bool {
+    now < Utc
+        .with_ymd_and_hms(2027, 2, 20, 17, 0, 0)
+        .single()
+        .unwrap_or_default()
 }
 
 pub fn chat_row_selector(chat_id: &str) -> String {
@@ -620,6 +632,7 @@ impl SidebarView {
             SidebarTab::Calendar => state.calendar_available(),
             SidebarTab::Channels => state.mode.capabilities().teams_and_channels,
             SidebarTab::Calls => state.mode.capabilities().calls(),
+            SidebarTab::Tet => tet_in_season(Utc::now()),
             SidebarTab::Activity | SidebarTab::Chats => true,
         }
     }
@@ -713,6 +726,7 @@ impl SidebarView {
             SidebarTab::Activity
             | SidebarTab::Calendar
             | SidebarTab::Calls
+            | SidebarTab::Tet
             | SidebarTab::Agents => None,
         };
         if let Some(selection) = selection {
@@ -2713,7 +2727,7 @@ impl Render for SidebarView {
                 Some(panel) => panel.clone().into_any_element(),
                 None => div().into_any_element(),
             },
-            SidebarTab::Calls | SidebarTab::Calendar => div().into_any_element(),
+            SidebarTab::Calls | SidebarTab::Calendar | SidebarTab::Tet => div().into_any_element(),
         };
         let header = match self.tab {
             SidebarTab::Chats => Some(
@@ -2739,7 +2753,9 @@ impl Render for SidebarView {
                     .child(self.channel_filter_bar(cx)),
             ),
             SidebarTab::Agents => Some(page_header(&self.tab.title())),
-            SidebarTab::Activity | SidebarTab::Calls | SidebarTab::Calendar => None,
+            SidebarTab::Activity | SidebarTab::Calls | SidebarTab::Calendar | SidebarTab::Tet => {
+                None
+            }
         };
         v_flex()
             .debug_selector(|| "shell/islands/sidebar".into())
@@ -2767,10 +2783,18 @@ mod tests {
 
     use super::{
         QUICK_VIEWS, QuickView, drop_target, parse_collapsed_teams, quick_view_button_id,
-        quick_view_selector, serialize_collapsed_teams, team_expanded,
+        quick_view_selector, serialize_collapsed_teams, team_expanded, tet_in_season,
     };
     use crate::data::PENDING_FOLDER_PREFIX;
     use crate::sidebar_model::{Section, SectionKind};
+
+    #[test]
+    fn the_tet_tab_leaves_after_the_first_full_moon() {
+        let at = |time: &str| time.parse().expect("a valid time");
+        assert!(tet_in_season(at("2026-12-23T00:00:00Z")));
+        assert!(tet_in_season(at("2027-02-20T16:59:59Z")));
+        assert!(!tet_in_season(at("2027-02-20T17:00:00Z")));
+    }
 
     fn section(id: &str, kind: SectionKind) -> Section {
         Section {

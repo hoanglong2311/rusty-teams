@@ -951,6 +951,46 @@ pub(crate) mod frames {
         assert_eq!(saved().as_deref(), Some("demo-channel-1-1"));
     }
 
+    #[gpui_kit::test]
+    fn the_tet_page_fits_narrow_windows_and_gives_way_to_a_picked_chat(cx: &mut TestAppContext) {
+        const PAGE: &str = "shell/islands/main/tet";
+        const POEM: &str = "shell/islands/main/tet/poem";
+        const COPY: &str = "shell/islands/main/tet/copy";
+        if !app_sidebar::views::sidebar::tet_in_season(chrono::Utc::now()) {
+            return;
+        }
+        let saved = last_view("tet", "demo-chat-priya", None);
+        let (window, state) = mount_prepared(cx, false, |state, cx| {
+            state.update(cx, |state, _| {
+                state.selection = None;
+                reopen_view::save(&state.store, &saved);
+            })
+        });
+        let mut visual = VisualTestContext::from_window(window, cx);
+        for width in [640., 760., 900., 1280.] {
+            visual.simulate_resize(size(px(width), px(1400.)));
+            collect(&mut visual, Some(COPY));
+            let [page, poem, copy] =
+                [PAGE, POEM, COPY].map(|tag| visual.debug_bounds(tag).expect("on screen"));
+            for part in [poem, copy] {
+                assert!(
+                    page.left() <= part.left() && part.right() <= page.right(),
+                    "{part:?} leaves the page at {width}"
+                );
+            }
+            assert!(!poem.intersects(&copy), "buttons on the poem at {width}");
+        }
+
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                let chat = state.sidebar.chats[0].id.clone();
+                state.select(Selection::Chat(chat), cx)
+            })
+        });
+        collect(&mut visual, Some(SIDEBAR));
+        assert!(visual.debug_bounds(PAGE).is_none(), "the chat shows");
+    }
+
     /// Activity shows the conversation, so a chat only kept behind the calendar must not open there.
     #[gpui_kit::test]
     fn leaving_a_restored_calendar_forgets_the_chat_nobody_opened(cx: &mut TestAppContext) {
