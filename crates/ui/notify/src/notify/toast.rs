@@ -30,6 +30,8 @@ use crate::views::submitted_text::submitted_text;
 use crate::views::widgets::symbol;
 
 const CLOSE_SIZE: f32 = 24.;
+const SWIPE_DISMISS_PX: f32 = 80.;
+const SWIPE_DRAG_THRESHOLD_PX: f32 = 10.;
 
 pub struct ToastView {
     center: Entity<NotificationCenter>,
@@ -37,6 +39,9 @@ pub struct ToastView {
     input: Entity<TextareaState>,
     focus_handle: FocusHandle,
     last_title: String,
+    drag_start_x: Option<f32>,
+    drag_offset_x: f32,
+    suppress_click: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -72,7 +77,29 @@ impl ToastView {
             input,
             focus_handle: cx.focus_handle(),
             last_title: String::new(),
+            drag_start_x: None,
+            drag_offset_x: 0.0,
+            suppress_click: false,
             _subscriptions: subscriptions,
+        }
+    }
+
+    fn finish_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag_start_x.take().is_none() {
+            return;
+        }
+        let id = self.id;
+        if self.drag_offset_x >= SWIPE_DISMISS_PX {
+            self.suppress_click = true;
+            let center = self.center.clone();
+            cx.defer(move |cx| {
+                center.update(cx, |center, cx| center.dismiss(id, cx));
+            });
+        } else if self.drag_offset_x > 0.0 {
+            self.drag_offset_x = 0.0;
+            self.center
+                .update(cx, |center, cx| center.set_drag_offset(id, 0, cx));
+            cx.notify();
         }
     }
 
@@ -160,7 +187,8 @@ fn flat_button(
 }
 
 fn keep_clicks_in_toast(area: Stateful<Div>) -> Stateful<Div> {
-    area.on_click(|_, _, cx| cx.stop_propagation())
+    area.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(|_, _, cx| cx.stop_propagation())
 }
 
 /// Top center of a picture's room, `None` when a word wider than the card broke inside it. Measured
@@ -299,9 +327,13 @@ impl ToastView {
                 .cursor_pointer()
                 .hover(|button| button.bg(theme::text_faint()))
                 .child(symbol("close", 16., theme::text()))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    center.update(cx, |center, cx| center.dismiss(id, cx));
+                    let center = center.clone();
+                    cx.defer(move |cx| {
+                        center.update(cx, |center, cx| center.dismiss(id, cx));
+                    });
                 })
                 .into_any_element();
         }
@@ -400,18 +432,22 @@ impl ToastView {
                     false,
                     mention,
                 )
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    center.update(cx, |center, cx| center.mark_read(id, cx));
+                    let center = center.clone();
+                    cx.defer(move |cx| {
+                        center.update(cx, |center, cx| center.mark_read(id, cx));
+                    });
                 }),
             )
             .child(
-                flat_button("toast-reply", tr("notify.reply"), "reply", true, mention).on_click(
-                    cx.listener(|this, _, window, cx| {
+                flat_button("toast-reply", tr("notify.reply"), "reply", true, mention)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
                         this.open_reply(window, cx);
-                    }),
-                ),
+                    })),
             )
     }
 
@@ -602,7 +638,6 @@ impl Render for ToastView {
                     content.child(self.action_row(mention, cx))
                 }),
         };
-        let center = self.center.clone();
         let hover_center = self.center.clone();
         div()
             .id(("toast", id))
@@ -619,9 +654,53 @@ impl Render for ToastView {
             .on_hover(move |is_hovered, _, cx| {
                 hover_center.update(cx, |center, cx| center.set_hover(id, *is_hovered, cx));
             })
-            .on_click(move |_, _, cx| {
-                center.update(cx, |center, cx| center.activate(id, cx));
-            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    this.drag_start_x = platform::cursor_x();
+                    this.drag_offset_x = 0.0;
+                    this.suppress_click = false;
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                let Some(start_x) = this.drag_start_x else {
+                    return;
+                };
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.finish_drag(cx);
+                    return;
+                }
+                let Some(current_x) = platform::cursor_x() else {
+                    return;
+                };
+                let next = (current_x - start_x).max(0.0);
+                if next >= SWIPE_DRAG_THRESHOLD_PX {
+                    this.suppress_click = true;
+                }
+                if (next - this.drag_offset_x).abs() >= 1.0 {
+                    this.drag_offset_x = next;
+                    let id = this.id;
+                    let offset = next.round() as i32;
+                    this.center
+                        .update(cx, |center, cx| center.set_drag_offset(id, offset, cx));
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.finish_drag(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.finish_drag(cx)),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.suppress_click {
+                    this.suppress_click = false;
+                    return;
+                }
+                let id = this.id;
+                this.center.update(cx, |center, cx| center.activate(id, cx));
+            }))
             .capture_action(cx.listener(
                 |this, _: &gpui_kit::component::input::Escape, window, cx| {
                     this.close_reply(window, cx);
@@ -684,8 +763,13 @@ impl Render for PillView {
                     &[("count", &queued.to_string())],
                 )))
             })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, _, cx| {
-                center.update(cx, |center, cx| center.hide_all(cx));
+                cx.stop_propagation();
+                let center = center.clone();
+                cx.defer(move |cx| {
+                    center.update(cx, |center, cx| center.hide_all(cx));
+                });
             })
     }
 }

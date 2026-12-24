@@ -178,7 +178,7 @@ pub fn can_open_session(session_id: &str, cx: &App) -> bool {
         && runs_handle(cx).is_some_and(|runs| {
             let runs = runs.read(cx);
             runs.by_session(session_id)
-                .is_some_and(|run| runs.settings().can_open_session(&run.agent_id))
+                .is_some_and(|run| can_open_agent_session(runs.settings(), &run.agent_id))
         })
 }
 
@@ -192,6 +192,107 @@ pub fn open_session(session_id: &str, cx: &mut App) {
         Some((run, settings)) => open_run_session(&run, &settings, cx),
         None => raise_notice(tr("agent_run.not_from_app"), cx),
     }
+}
+
+/// Reports whether the app can open a terminal session for `agent_id` on this platform.
+/// On macOS, host agents that support `--resume` can open in Terminal.app even when no custom
+/// `open_session_command` is configured.
+pub fn can_open_agent_session(settings: &AgentSettings, agent_id: &str) -> bool {
+    if settings.can_open_session(agent_id) {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        settings
+            .agents
+            .iter()
+            .find(|agent| agent.id == agent_id)
+            .is_some_and(|agent| {
+                agent.environment == Environment::Host && agents::supports_resume(agent)
+            })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn first_command_token(command: &str) -> Option<String> {
+    let trimmed = command.trim_start();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut chars = trimmed.chars();
+    let first = chars.next()?;
+    if first == '"' || first == '\'' {
+        let rest = chars.as_str();
+        let end = rest.find(first)?;
+        let token = &rest[..end];
+        (!token.is_empty()).then(|| token.to_owned())
+    } else {
+        trimmed
+            .split_whitespace()
+            .next()
+            .filter(|token| !token.is_empty())
+            .map(str::to_owned)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn expand_home_dir(path: &str) -> String {
+    let trimmed = path.trim();
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+    if trimmed.is_empty() || trimmed == "~" {
+        home
+    } else if let Some(rest) = trimmed.strip_prefix("~/") {
+        format!("{home}/{rest}")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_terminal_open_invocation(
+    profile: &agents::AgentProfile,
+    working_dir: &str,
+    session_id: &str,
+) -> Result<agents::Invocation, String> {
+    if session_id.trim().is_empty()
+        || !session_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    {
+        return Err(tr("errors.invocation.invalid_session_id"));
+    }
+    let cli = first_command_token(&profile.command)
+        .ok_or_else(|| tr("errors.invocation.empty_command"))?;
+    let cwd = expand_home_dir(working_dir);
+    const SCRIPT: &str = concat!(
+        "on run argv\n",
+        "  set cwd to item 1 of argv\n",
+        "  set cli to item 2 of argv\n",
+        "  set sid to item 3 of argv\n",
+        "  tell application \"Terminal\"\n",
+        "    activate\n",
+        "    do script \"cd -- \" & quoted form of cwd & \" && \" & quoted form of cli & \" --resume \" & quoted form of sid\n",
+        "  end tell\n",
+        "end run",
+    );
+    Ok(agents::Invocation {
+        program: "/usr/bin/osascript".to_owned(),
+        args: vec![
+            "-e".to_owned(),
+            SCRIPT.to_owned(),
+            "--".to_owned(),
+            cwd,
+            cli,
+            session_id.to_owned(),
+        ],
+        cwd: None,
+        stdin: None,
+        env: Vec::new(),
+    })
 }
 
 /// `settings` are the ones `AgentRuns` holds, as `can_open_session` reads them, so the button
@@ -209,19 +310,34 @@ fn open_run_session(run: &AgentRun, settings: &AgentSettings, cx: &mut App) {
         working_dir: run.working_dir.clone(),
         ..AgentAction::default()
     };
-    let spawned = agents::open_session_invocation(profile, &action, &run.session_id)
-        .map_err(|error| errors::describe_invocation(&error))
-        .and_then(|invocation| {
-            let mut command = std::process::Command::new(&invocation.program);
-            command
-                .args(&invocation.args)
-                .envs(invocation.env.iter().map(|(key, value)| (key, value)));
-            #[cfg(target_os = "linux")]
-            app_base::linux_gpu::keep_from(&mut command);
-            #[cfg(target_os = "linux")]
-            app_base::linux_fonts::keep_from(&mut command);
-            command.spawn().map(drop).map_err(|error| error.to_string())
-        });
+    let invocation = if profile.open_session_command.trim().is_empty()
+        && profile.environment == Environment::Host
+        && agents::supports_resume(profile)
+    {
+        #[cfg(target_os = "macos")]
+        {
+            macos_terminal_open_invocation(profile, &run.working_dir, &run.session_id)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            agents::open_session_invocation(profile, &action, &run.session_id)
+                .map_err(|error| errors::describe_invocation(&error))
+        }
+    } else {
+        agents::open_session_invocation(profile, &action, &run.session_id)
+            .map_err(|error| errors::describe_invocation(&error))
+    };
+    let spawned = invocation.and_then(|invocation| {
+        let mut command = std::process::Command::new(&invocation.program);
+        command
+            .args(&invocation.args)
+            .envs(invocation.env.iter().map(|(key, value)| (key, value)));
+        #[cfg(target_os = "linux")]
+        app_base::linux_gpu::keep_from(&mut command);
+        #[cfg(target_os = "linux")]
+        app_base::linux_fonts::keep_from(&mut command);
+        command.spawn().map(drop).map_err(|error| error.to_string())
+    });
     if let Err(error) = spawned {
         raise_notice(
             tr_with("agent_run.could_not_open", &[("error", error.as_str())]),

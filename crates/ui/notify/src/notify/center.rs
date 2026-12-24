@@ -161,6 +161,7 @@ pub struct NotificationCenter {
     demo_mode: bool,
     pill: Option<OpenWindow>,
     pill_opening: bool,
+    drag_offsets: HashMap<u64, i32>,
     hover_hold: bool,
     unread_mentions: HashSet<String>,
     tray: Option<Tray>,
@@ -277,6 +278,7 @@ impl NotificationCenter {
             demo_mode: app.read(cx).mode.demo,
             pill: None,
             pill_opening: false,
+            drag_offsets: HashMap::new(),
             hover_hold: false,
             unread_mentions: HashSet::new(),
             tray,
@@ -1472,10 +1474,11 @@ impl NotificationCenter {
             .get(&id)
             .map(|window| self.slide_offset(window.opened, area))
             .unwrap_or(0);
+        let drag = self.drag_offsets.get(&id).copied().unwrap_or(0);
         if let Some(window) = self.windows.get(&id)
             && let Some(native) = window.native
         {
-            window.place(native, slot, slot.x + offset, cx);
+            window.place(native, slot, slot.x + offset + drag, cx);
         }
     }
 
@@ -1534,6 +1537,7 @@ impl NotificationCenter {
         });
         if closed {
             self.windows.remove(&id);
+            self.drag_offsets.remove(&id);
         }
     }
 
@@ -2298,6 +2302,32 @@ impl NotificationCenter {
         toast.hovered = hovered;
         self.sync_hover_hold(now);
         cx.notify();
+    }
+
+    pub fn set_drag_offset(&mut self, id: u64, offset: i32, cx: &mut Context<Self>) {
+        let clamped = offset.max(0);
+        let previous = self.drag_offsets.get(&id).copied().unwrap_or(0);
+        if clamped == previous {
+            return;
+        }
+        if clamped == 0 {
+            self.drag_offsets.remove(&id);
+        } else {
+            self.drag_offsets.insert(id, clamped);
+        }
+        // Fast path: move only the dragged window's origin without relayouting the whole stack
+        // or forcing a GPUI bounds_changed repaint on every mouse-move pixel.
+        if let Some(window) = self.windows.get(&id)
+            && let Some(native) = window.native
+            && let Some((placed_x, y, width, height)) = window.placed.get()
+        {
+            let base_x = placed_x - previous;
+            let next_x = base_x + clamped;
+            window.placed.set(Some((next_x, y, width, height)));
+            platform::place_rect(native, next_x, y, width, height);
+            return;
+        }
+        self.sync_windows(cx);
     }
 
     pub fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {

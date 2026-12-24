@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, tooltip::Tooltip, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -14,6 +15,8 @@ use crate::views::widgets::icon;
 
 const CHIP_HEIGHT: f32 = 28.;
 const CHIP_MAX_WIDTH: f32 = 310.;
+const DETAIL_WIDTH: f32 = 560.;
+const DETAIL_MAX_HEIGHT: f32 = 360.;
 const BUTTON_HEIGHT: f32 = 22.;
 const STATUS_ICON: f32 = 12.;
 const STEP_TIME_WIDTH: f32 = 30.;
@@ -204,9 +207,7 @@ fn chip_row(run: &AgentRun, fill: Hsla) -> Stateful<Div> {
 fn step_row(elapsed: String, text: String, current: bool) -> Div {
     h_flex()
         .gap(px(8.))
-        .items_center()
-        .overflow_hidden()
-        .whitespace_nowrap()
+        .items_start()
         .text_color(if current {
             theme::text_strong()
         } else {
@@ -221,23 +222,54 @@ fn step_row(elapsed: String, text: String, current: bool) -> Div {
                 .text_color(theme::text_faint())
                 .child(elapsed),
         )
-        .child(div().min_w(px(0.)).truncate().child(text))
+        .child(div().flex_1().min_w(px(0.)).child(text))
 }
 
-fn stop_row(run_id: u64) -> Div {
-    h_flex().mt(px(2.)).items_center().justify_end().child(
-        chip_button(format!("agent-stop-{run_id}"), tr("common.stop"), false).on_click(
-            move |_, _, cx| {
-                cx.stop_propagation();
-                with_runs(cx, |runs, cx| runs.stop(run_id, cx));
-            },
-        ),
+fn detail_footer(run: &AgentRun) -> Option<Div> {
+    let run_id = run.id;
+    let has_output = !run.full_output_text().trim().is_empty();
+    let is_running = run.is_running();
+    if !has_output && !is_running {
+        return None;
+    }
+    Some(
+        h_flex()
+            .mt(px(4.))
+            .gap(px(6.))
+            .items_center()
+            .justify_end()
+            .when(has_output && !is_running, |row| {
+                row.child(
+                    chip_button(
+                        format!("agent-insert-{run_id}"),
+                        format!("→ {}", tr("common.chat")),
+                        true,
+                    )
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        with_runs(cx, |runs, cx| runs.insert_into_composer(run_id, cx));
+                    }),
+                )
+            })
+            .when(is_running, |row| {
+                row.child(
+                    chip_button(format!("agent-stop-{run_id}"), tr("common.stop"), false).on_click(
+                        move |_, _, cx| {
+                            cx.stop_propagation();
+                            with_runs(cx, |runs, cx| runs.stop(run_id, cx));
+                        },
+                    ),
+                )
+            }),
     )
 }
 
 fn detail_panel(run: &AgentRun, fill: Hsla) -> Div {
+    let run_id = run.id;
+    let can_insert = !run.is_running() && !run.full_output_text().trim().is_empty();
     let panel = v_flex()
-        .w(px(CHIP_MAX_WIDTH))
+        .w(px(DETAIL_WIDTH))
+        .max_w_full()
         .py(px(8.))
         .px(px(10.))
         .gap(px(6.))
@@ -248,28 +280,78 @@ fn detail_panel(run: &AgentRun, fill: Hsla) -> Div {
     if matches!(run.state, RunState::Failed { .. }) {
         let lines = run.log_lines();
         if lines.is_empty() {
-            return panel.child(tr("agents.run.no_output"));
+            return panel
+                .child(tr("agents.run.no_output"))
+                .children(detail_footer(run));
         }
-        return panel.children(lines.iter().map(|line| {
-            div()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(line.clone())
-        }));
+        return panel
+            .child(
+                v_flex()
+                    .id(("agent-detail-scroll", run_id as usize))
+                    .max_h(px(DETAIL_MAX_HEIGHT))
+                    .gap(px(4.))
+                    .when(can_insert, |list| {
+                        list.cursor_pointer().on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            with_runs(cx, |runs, cx| runs.insert_into_composer(run_id, cx));
+                        })
+                    })
+                    .overflow_y_scrollbar()
+                    .children(
+                        lines
+                            .iter()
+                            .map(|line| div().min_w(px(0.)).child(line.clone())),
+                    ),
+            )
+            .children(detail_footer(run));
     }
-    let steps = run.visible_steps();
+    if !run.is_running() && !run.final_text.trim().is_empty() {
+        return panel
+            .child(
+                v_flex()
+                    .id(("agent-detail-scroll", run_id as usize))
+                    .max_h(px(DETAIL_MAX_HEIGHT))
+                    .gap(px(4.))
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        with_runs(cx, |runs, cx| runs.insert_into_composer(run_id, cx));
+                    })
+                    .overflow_y_scrollbar()
+                    .text_color(theme::text())
+                    .child(run.final_text.clone()),
+            )
+            .children(detail_footer(run));
+    }
+    let steps = if run.is_running() {
+        run.visible_steps()
+    } else {
+        run.all_steps()
+    };
     if steps.is_empty() {
         return panel
             .child(tr("agents.run.no_steps"))
-            .when(run.is_running(), |panel| panel.child(stop_row(run.id)));
+            .children(detail_footer(run));
     }
     let last = steps.len() - 1;
     panel
-        .children(steps.iter().enumerate().map(|(index, (elapsed, text))| {
-            step_row(format_elapsed(*elapsed), text.clone(), index == last)
-        }))
-        .when(run.is_running(), |panel| panel.child(stop_row(run.id)))
+        .child(
+            v_flex()
+                .id(("agent-detail-scroll", run_id as usize))
+                .max_h(px(DETAIL_MAX_HEIGHT))
+                .gap(px(6.))
+                .when(can_insert, |list| {
+                    list.cursor_pointer().on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        with_runs(cx, |runs, cx| runs.insert_into_composer(run_id, cx));
+                    })
+                })
+                .overflow_y_scrollbar()
+                .children(steps.iter().enumerate().map(|(index, (elapsed, text))| {
+                    step_row(format_elapsed(*elapsed), text.clone(), index == last)
+                })),
+        )
+        .children(detail_footer(run))
 }
 
 pub fn run_chip(run: &AgentRun, fill: Hsla) -> AnyElement {

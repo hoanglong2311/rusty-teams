@@ -43,8 +43,8 @@ pub use macos_badge::LauncherBadge;
 pub use macos_icon::set_app_icon;
 #[cfg(target_os = "macos")]
 pub use macos_window::{
-    hide_window, native_handle, place, place_rect, prepare_toast_window, restore_and_raise,
-    show_window_inactive, work_area,
+    cursor_x, hide_window, native_handle, place, place_rect, prepare_toast_window,
+    restore_and_raise, show_window_inactive, work_area,
 };
 #[cfg(not(windows))]
 pub use stub::*;

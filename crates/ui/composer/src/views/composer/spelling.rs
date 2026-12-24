@@ -130,7 +130,7 @@ impl Composer {
         ranges
     }
 
-    fn clear_spelling(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn clear_spelling(&mut self, cx: &mut Context<Self>) {
         self.spelling.task = None;
         if !self.spelling.misspelled.is_empty() {
             self.spelling.misspelled.clear();

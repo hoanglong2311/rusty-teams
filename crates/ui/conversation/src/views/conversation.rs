@@ -1008,6 +1008,24 @@ impl ConversationView {
         ];
         if let Some(runs) = crate::agents::runs_handle(cx) {
             subscriptions.push(cx.observe(&runs, |this, _, cx| this.sync_agent_chips(cx)));
+            subscriptions.push(cx.subscribe_in(
+                &runs,
+                window,
+                |this, _, event: &crate::agents::AgentRunsEvent, window, cx| {
+                    if let crate::agents::AgentRunsEvent::InsertIntoComposer {
+                        conversation_id,
+                        text,
+                    } = event
+                        && this.conversation_id().as_deref() == Some(conversation_id.as_str())
+                    {
+                        this.show_main_composer(cx);
+                        this.composer.update(cx, |composer, cx| {
+                            composer.set_text(text, window, cx);
+                            composer.focus(window, cx);
+                        });
+                    }
+                },
+            ));
         }
         if let Some(api) = crate::agent_api::handle(cx) {
             subscriptions.push(cx.observe(&api, |this, _, cx| this.sync_reaction_pills(cx)));
@@ -1748,7 +1766,7 @@ impl ConversationView {
         for run in runs.for_conversation(&conversation_id) {
             let mut run = run.clone();
             // The chip shows "Open session" only for a session id; hide it when the agent cannot open one.
-            if !runs.settings().can_open_session(&run.agent_id) {
+            if !crate::agents::can_open_agent_session(runs.settings(), &run.agent_id) {
                 run.session_id.clear();
             }
             snapshot.insert(run.message_id.clone(), run);
