@@ -220,6 +220,8 @@ settings:
     weekend_this: 显示本周
     open_expanded: 以完整视图打开会议详细信息
     open_expanded_detail: 单击会议时跳过小卡片
+    show_lunar: 显示农历
+    show_lunar_detail: 在公历日期下方显示越南农历日期 (UTC+7)
     work_hours_not_saved: 未能将工作时间保存到你的邮箱。
     connect_in_settings: 在“设置”>“日历帐户”中连接 Google
     google_label: Google

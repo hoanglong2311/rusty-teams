@@ -220,6 +220,8 @@ settings:
     weekend_this: Zobraziť tento týždeň
     open_expanded: Otvárať podrobnosti schôdzky v úplnom zobrazení
     open_expanded_detail: Kliknutím na schôdzku sa preskočí malá karta
+    show_lunar: Zobraziť lunárny kalendár
+    show_lunar_detail: Zobrazovať vietnamský lunárny dátum pod solárnym dátumom (UTC+7)
     work_hours_not_saved: Pracovný čas sa nepodarilo uložiť do poštovej schránky.
     connect_in_settings: Pripojte Google v Nastaveniach › Kalendár
     google_label: Google

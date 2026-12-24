@@ -220,6 +220,8 @@ settings:
     weekend_this: Bu haftayı göster
     open_expanded: Toplantı ayrıntılarını tam görünümde aç
     open_expanded_detail: Bir toplantıya tıklamak küçük kartı atlar
+    show_lunar: Ay takvimini göster
+    show_lunar_detail: Güneş tarihinin altında Vietnam ay tarihini göster (UTC+7)
     work_hours_not_saved: Çalışma saatleri posta kutunuza kaydedilmedi.
     connect_in_settings: Ayarlar › Takvim'den Google'a bağlanın
     google_label: Google

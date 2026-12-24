@@ -220,6 +220,8 @@ settings:
     weekend_this: 顯示本週
     open_expanded: 在完整檢視中開啟會議詳細資料
     open_expanded_detail: 點按會議時略過小型資訊卡
+    show_lunar: 顯示農曆
+    show_lunar_detail: 在國曆日期下方顯示越南農曆日期 (UTC+7)
     work_hours_not_saved: 無法將工作時間儲存至您的信箱。
     connect_in_settings: 請至「設定 › 行事曆」連接 Google
     google_label: Google

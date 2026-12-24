@@ -65,6 +65,7 @@ impl DatePicker {
 impl Render for DatePicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let today = Local::now().date_naive();
+        let show_lunar = self.calendar_state.read(cx).calendar_prefs.show_lunar_calendar;
         let picker = cx.entity().downgrade();
         let grid = mini_month_grid(
             "date-picker",
@@ -73,6 +74,7 @@ impl Render for DatePicker {
             self.first_day,
             today,
             CELL_SIZE,
+            show_lunar,
             Rc::new(move |date, window, cx| {
                 picker
                     .update(cx, |picker, cx| picker.pick(date, window, cx))

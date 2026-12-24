@@ -3,6 +3,7 @@ use app_base::format::{WeekdayWidth, weekday_name};
 use chatsvc::CalendarEvent;
 use chrono::{Datelike, FixedOffset, NaiveDate, Weekday};
 use gpui_kit::component::menu::ContextMenuExt as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -10,18 +11,58 @@ use gpui_kit::*;
 use super::calendar_event_dialog::open_calendar_event;
 use super::calendar_view::event_menu;
 use crate::CalendarState;
+use crate::call::lunar::{LunarDate, VietnamHolidayKind, vietnam_holiday};
 use crate::call::week_grid::{
     AllDayBar, WeekDay, all_day_bars, all_day_lanes, is_effective_all_day, month_shown,
 };
 use crate::theme;
 
+/// Returns `(bar_and_tint, text)` colors tuned for both light and dark themes.
+pub(super) fn holiday_colors(kind: VietnamHolidayKind) -> (Hsla, Hsla, bool) {
+    let dark = theme::background().l < 0.5;
+    let (bar, fg) = match kind {
+        VietnamHolidayKind::LunarNewYear => {
+            if dark {
+                (rgb(0xef4444), rgb(0xf87171))
+            } else {
+                (rgb(0xdc2626), rgb(0xb91c1c))
+            }
+        }
+        VietnamHolidayKind::SolarNewYear => {
+            if dark {
+                (rgb(0x3b82f6), rgb(0x60a5fa))
+            } else {
+                (rgb(0x2563eb), rgb(0x1d4ed8))
+            }
+        }
+    };
+    (bar.into(), fg.into(), dark)
+}
+
 pub const MONTH_GRID_TAG: &str = "shell/islands/calendar/month";
 const WEEKDAY_HEADER_HEIGHT: f32 = 32.;
 const VISIBLE_EVENTS: usize = 3;
 const DAY_NUMBER_SIZE: f32 = 24.;
+const LUNAR_ROW_HEIGHT: f32 = 14.;
 const CHIP_HEIGHT: f32 = 20.;
 const CELL_PADDING: f32 = 4.;
 const CHIP_GAP: f32 = 2.;
+
+fn lunar_offset(show_lunar: bool) -> f32 {
+    if show_lunar {
+        LUNAR_ROW_HEIGHT + CHIP_GAP
+    } else {
+        0.
+    }
+}
+
+fn bar_top(lane: usize, show_lunar: bool) -> f32 {
+    CELL_PADDING
+        + DAY_NUMBER_SIZE
+        + CHIP_GAP
+        + lunar_offset(show_lunar)
+        + lane as f32 * (CHIP_HEIGHT + CHIP_GAP)
+}
 
 /// A day's timed events by start. All-day events are drawn as bars across the week.
 fn timed_events(day: &WeekDay) -> Vec<usize> {
@@ -100,11 +141,15 @@ fn day_cell(
     today: NaiveDate,
     offset: FixedOffset,
     send_response: bool,
+    show_lunar: bool,
     (bar_lanes, hidden_bars): (usize, usize),
 ) -> Stateful<Div> {
     let date = day.date;
     let in_month = date.month() == shown_month.month();
     let is_today = date == today;
+    let lunar = show_lunar.then(|| LunarDate::vietnam_from_solar(date));
+    let holiday = show_lunar.then(|| vietnam_holiday(date)).flatten();
+    let holiday_palette = holiday.map(|h| (h, holiday_colors(h.kind)));
     let indexes = timed_events(day);
     let shown_timed = VISIBLE_EVENTS - bar_lanes;
     let hidden = hidden_bars + indexes.len().saturating_sub(shown_timed);
@@ -123,6 +168,7 @@ fn day_cell(
     let open_state = state.clone();
     v_flex()
         .id(SharedString::from(format!("calendar-month-{date}")))
+        .relative()
         .flex_1()
         .min_w_0()
         .h_full()
@@ -130,35 +176,143 @@ fn day_cell(
         .gap(px(CHIP_GAP))
         .overflow_hidden()
         .cursor_pointer()
-        .when(!in_month, |cell| cell.bg(theme::background().opacity(0.35)))
-        .hover(|cell| cell.bg(theme::row_hover()))
-        .child(
-            h_flex().child(
+        .map(|cell| {
+            if let Some((_, (bar, _, dark))) = holiday_palette {
+                cell.bg(bar.opacity(if dark { 0.14 } else { 0.08 }))
+                    .hover(move |c| c.bg(bar.opacity(if dark { 0.22 } else { 0.14 })))
+            } else {
+                cell.when(!in_month, |c| c.bg(theme::background().opacity(0.35)))
+                    .hover(|c| c.bg(theme::row_hover()))
+            }
+        })
+        .when_some(holiday_palette, |cell, (_, (bar, _, _))| {
+            cell.child(
                 div()
-                    .h(px(DAY_NUMBER_SIZE))
-                    .min_w(px(DAY_NUMBER_SIZE))
-                    .px(px(6.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .text_size(px(12.))
-                    .when(is_today, |number| {
-                        number
-                            .bg(theme::accent())
-                            .text_color(theme::on_accent())
-                            .font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .when(!is_today, |number| {
-                        number.text_color(if in_month {
-                            theme::text()
-                        } else {
-                            theme::text_faint()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.))
+                    .bg(bar),
+            )
+        })
+        .child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .h(px(DAY_NUMBER_SIZE))
+                        .min_w(px(DAY_NUMBER_SIZE))
+                        .px(px(6.))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .text_size(px(12.))
+                        .when(is_today, |number| {
+                            number
+                                .bg(theme::accent())
+                                .text_color(theme::on_accent())
+                                .font_weight(FontWeight::SEMIBOLD)
                         })
-                    })
-                    .child(number),
-            ),
+                        .when(!is_today, |number| {
+                            if let Some((_, (_, fg, _))) = holiday_palette {
+                                number
+                                    .text_color(fg.opacity(if in_month { 1.0 } else { 0.78 }))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            } else {
+                                number.text_color(if in_month {
+                                    theme::text()
+                                } else {
+                                    theme::text_faint()
+                                })
+                            }
+                        })
+                        .child(number),
+                )
+                .when_some(holiday_palette, |row, (holiday, (bar, fg, dark))| {
+                    row.child(
+                        div()
+                            .min_w_0()
+                            .h(px(16.))
+                            .px(px(5.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(4.))
+                            .bg(bar.opacity(if dark { 0.24 } else { 0.14 }))
+                            .text_size(px(9.5))
+                            .line_height(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(fg.opacity(if in_month { 1.0 } else { 0.82 }))
+                            .truncate()
+                            .child(holiday.short_label),
+                    )
+                }),
         )
+        .when_some(lunar, |cell, lunar| {
+            let label = lunar.month_label(date);
+            let tooltip_text = lunar.tooltip_label(date);
+            cell.child(
+                h_flex()
+                    .id(SharedString::from(format!("calendar-month-lunar-{date}")))
+                    .h(px(LUNAR_ROW_HEIGHT))
+                    .flex_none()
+                    .px(px(2.))
+                    .items_center()
+                    .tooltip(move |window, cx| Tooltip::new(tooltip_text.clone()).build(window, cx))
+                    .child(
+                        div()
+                            .px(px(4.))
+                            .h(px(LUNAR_ROW_HEIGHT))
+                            .flex()
+                            .items_center()
+                            .rounded(px(4.))
+                            .text_size(px(10.))
+                            .line_height(px(12.))
+                            .truncate()
+                            .map(|el| {
+                                if lunar.is_first() {
+                                    let (bar, fg, dark) = holiday_palette
+                                        .map(|(_, p)| p)
+                                        .unwrap_or_else(|| {
+                                            (
+                                                theme::accent(),
+                                                theme::accent_text(),
+                                                theme::background().l < 0.5,
+                                            )
+                                        });
+                                    el.bg(bar.opacity(if in_month {
+                                        if dark { 0.22 } else { 0.14 }
+                                    } else {
+                                        0.08
+                                    }))
+                                    .text_color(fg.opacity(if in_month { 1.0 } else { 0.72 }))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                } else if let Some((_, (_, fg, _))) = holiday_palette {
+                                    el.text_color(fg.opacity(if in_month { 0.9 } else { 0.7 }))
+                                        .font_weight(FontWeight::MEDIUM)
+                                } else if lunar.is_full_moon() {
+                                    el.text_color(theme::accent_text().opacity(if in_month {
+                                        0.82
+                                    } else {
+                                        0.55
+                                    }))
+                                    .font_weight(FontWeight::MEDIUM)
+                                } else {
+                                    el.text_color(if in_month {
+                                        theme::text_muted()
+                                    } else {
+                                        theme::text_faint()
+                                    })
+                                }
+                            })
+                            .child(label),
+                    ),
+            )
+        })
         // Room for the all-day bars, which the week row draws on top.
         .when(bar_lanes > 0, |cell| {
             cell.child(div().flex_none().h(px(lanes_height(bar_lanes))))
@@ -196,6 +350,7 @@ fn week_bar(
     colors: &[Hsla],
     offset: FixedOffset,
     send_response: bool,
+    show_lunar: bool,
 ) -> Option<AnyElement> {
     let event = events.get(bar.event_index)?;
     let color = *colors.get(bar.event_index)?;
@@ -208,11 +363,7 @@ fn week_bar(
     Some(
         div()
             .absolute()
-            // Below the day number, on the bar's line.
-            .top(px(CELL_PADDING
-                + DAY_NUMBER_SIZE
-                + CHIP_GAP
-                + bar.lane as f32 * (CHIP_HEIGHT + CHIP_GAP)))
+            .top(px(bar_top(bar.lane, show_lunar)))
             .left(relative(bar.first as f32 / columns))
             .w(relative((bar.last - bar.first + 1) as f32 / columns))
             .px(px(CELL_PADDING))
@@ -240,6 +391,7 @@ pub fn month_grid(
     offset: FixedOffset,
     weekdays: [Weekday; 7],
     send_response: bool,
+    show_lunar: bool,
 ) -> Div {
     let shown_month = month_shown(start);
     let mut rows = v_flex().flex_1().min_h_0().w_full();
@@ -264,13 +416,25 @@ pub fn month_grid(
                 today,
                 offset,
                 send_response,
+                show_lunar,
                 (bar_lanes, hidden_bars),
             ));
         }
         let shown_bars = bars
             .iter()
             .filter(|bar| bar.lane < bar_lanes)
-            .filter_map(|bar| week_bar(state, week, bar, events, colors, offset, send_response));
+            .filter_map(|bar| {
+                week_bar(
+                    state,
+                    week,
+                    bar,
+                    events,
+                    colors,
+                    offset,
+                    send_response,
+                    show_lunar,
+                )
+            });
         rows = rows.child(horizontal_line()).child(
             div()
                 .relative()
@@ -307,7 +471,7 @@ pub fn month_grid(
 
 #[cfg(test)]
 mod tests {
-    use super::{WeekDay, lanes_height, more_label, timed_events};
+    use super::{WeekDay, bar_top, lanes_height, lunar_offset, more_label, timed_events};
     use crate::call::week_grid::WeekBlock;
     use chrono::NaiveDate;
 
@@ -334,5 +498,14 @@ mod tests {
         app_base::ui_locale::apply_locale("de");
         assert_eq!(more_label(2), "+2 weitere");
         app_base::ui_locale::apply_locale("en");
+    }
+
+    #[test]
+    fn all_day_bars_shift_below_the_lunar_row_when_enabled() {
+        assert_eq!(lunar_offset(false), 0.);
+        assert_eq!(bar_top(0, false), 30.);
+        assert_eq!(lunar_offset(true), 16.);
+        assert_eq!(bar_top(0, true), 46.);
+        assert_eq!(bar_top(1, true), 68.);
     }
 }

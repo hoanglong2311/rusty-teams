@@ -220,6 +220,8 @@ settings:
     weekend_this: "이번 주 표시"
     open_expanded: "모임 세부 정보를 전체 보기로 열기"
     open_expanded_detail: "모임을 클릭하면 작은 카드를 거치지 않고 바로 엽니다"
+    show_lunar: "음력 표시"
+    show_lunar_detail: "양력 날짜 아래에 베트남 음력 날짜 표시 (UTC+7)"
     work_hours_not_saved: "근무 시간을 사서함에 저장하지 못했습니다."
     connect_in_settings: "설정 › 일정에서 Google을 연결하세요"
     google_label: "Google"

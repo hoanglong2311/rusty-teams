@@ -151,6 +151,7 @@ fn mini_month(calendar_state: &Entity<CalendarState>, state: &CalendarState) -> 
             state.calendar_layout().first_day,
             Local::now().date_naive(),
             MINI_CELL,
+            state.calendar_prefs.show_lunar_calendar,
             Rc::new(move |date, _, cx| {
                 pick.update(cx, |state, cx| state.show_calendar_date(date, cx))
             }),

@@ -123,7 +123,11 @@ impl WorkHours {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+fn default_show_lunar_calendar() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CalendarPrefs {
     pub default_view: DefaultView,
@@ -138,6 +142,25 @@ pub struct CalendarPrefs {
     /// A click on a meeting opens its full details instead of the small card. Off by default, as
     /// Teams always opens the card first.
     pub open_expanded: bool,
+    #[serde(default = "default_show_lunar_calendar")]
+    pub show_lunar_calendar: bool,
+}
+
+impl Default for CalendarPrefs {
+    fn default() -> Self {
+        CalendarPrefs {
+            default_view: DefaultView::default(),
+            last_span: CalendarSpan::default(),
+            time_scale: TimeScale::default(),
+            weekend_work_week: WeekendWorkWeek::default(),
+            pane_hidden: false,
+            collapsed_groups: Vec::new(),
+            work_hours: WorkHours::default(),
+            mailbox_locale: None,
+            open_expanded: false,
+            show_lunar_calendar: true,
+        }
+    }
 }
 
 impl CalendarPrefs {
@@ -211,6 +234,17 @@ mod tests {
         assert_eq!(prefs.work_hours.minute_range(), (8 * 60, 17 * 60));
         assert!(!prefs.work_hours.is_work_day(Weekday::Sat));
         assert!(!prefs.open_expanded);
+        assert!(prefs.show_lunar_calendar);
+    }
+
+    #[test]
+    fn show_lunar_calendar_defaults_on_for_old_records_and_persists_when_off() {
+        assert!(CalendarPrefs::from_json(r#"{"time_scale":"min15"}"#).show_lunar_calendar);
+        let prefs = CalendarPrefs {
+            show_lunar_calendar: false,
+            ..CalendarPrefs::default()
+        };
+        assert!(!CalendarPrefs::from_json(&prefs.to_json()).show_lunar_calendar);
     }
 
     #[test]

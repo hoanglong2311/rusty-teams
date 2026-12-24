@@ -220,6 +220,8 @@ settings:
     weekend_this: Цей тиждень
     open_expanded: Відкривати подробиці наради в повному вигляді
     open_expanded_detail: Клацання наради відкриває її одразу, без малої картки
+    show_lunar: Показувати місячний календар
+    show_lunar_detail: Показувати вʼєтнамську місячну дату під сонячною датою (UTC+7)
     work_hours_not_saved: Робочі години не збережено у вашій поштовій скриньці.
     connect_in_settings: Підключіть Google у розділі Параметри › Календар
     google_label: Google
