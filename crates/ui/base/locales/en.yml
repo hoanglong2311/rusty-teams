@@ -220,6 +220,8 @@ settings:
     weekend_this: Show this week
     open_expanded: Open meeting details in the full view
     open_expanded_detail: A click on a meeting skips the small card
+    show_lunar: Show lunar calendar
+    show_lunar_detail: Display Vietnamese lunar dates underneath solar dates (UTC+7)
     work_hours_not_saved: Work hours were not saved to your mailbox.
     connect_in_settings: Connect Google in Settings › Calendar
     google_label: Google

@@ -220,6 +220,8 @@ settings:
     weekend_this: Mostra questa settimana
     open_expanded: Apri i dettagli della riunione nella visualizzazione completa
     open_expanded_detail: Un clic su una riunione salta la scheda ridotta
+    show_lunar: Mostra calendario lunare
+    show_lunar_detail: Mostra la data lunare vietnamita sotto la data solare (UTC+7)
     work_hours_not_saved: "L'orario di lavoro non è stato salvato nella cassetta postale."
     connect_in_settings: Connetti Google in Impostazioni › Calendario
     google_label: Google

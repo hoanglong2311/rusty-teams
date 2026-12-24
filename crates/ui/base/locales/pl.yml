@@ -220,6 +220,8 @@ settings:
     weekend_this: Pokaż ten tydzień
     open_expanded: Otwieraj szczegóły spotkania w pełnym widoku
     open_expanded_detail: Kliknięcie spotkania pomija małą kartę
+    show_lunar: Pokaż kalendarz księżycowy
+    show_lunar_detail: Wyświetlaj wietnamską datę księżycową pod datą słoneczną (UTC+7)
     work_hours_not_saved: Godziny pracy nie zostały zapisane w skrzynce.
     connect_in_settings: Połącz z Google w Ustawienia › Kalendarz
     google_label: Google

@@ -220,6 +220,8 @@ settings:
     weekend_this: Diese Woche zeigen
     open_expanded: Besprechungsdetails in der vollen Ansicht öffnen
     open_expanded_detail: Ein Klick auf eine Besprechung überspringt die kleine Karte
+    show_lunar: Mondkalender anzeigen
+    show_lunar_detail: Vietnamesisches Monddatum unter dem Datum anzeigen (UTC+7)
     work_hours_not_saved: Die Arbeitszeit wurde nicht im Postfach gespeichert.
     connect_in_settings: Google unter Einstellungen › Kalender verbinden
     google_label: Google

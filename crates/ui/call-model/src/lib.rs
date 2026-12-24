@@ -11,6 +11,7 @@ pub mod end_screen;
 pub mod fullscreen;
 pub mod health;
 pub mod i18n;
+pub mod lunar;
 pub mod media;
 pub mod mic;
 pub mod mic_meter;

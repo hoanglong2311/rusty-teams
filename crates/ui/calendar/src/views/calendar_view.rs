@@ -8,13 +8,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::calendar_date_picker::date_picker_button;
 use super::calendar_event_dialog::open_calendar_event;
-use super::calendar_month::month_grid;
+use super::calendar_month::{holiday_colors, month_grid};
 use super::calendar_picker;
 use super::join_dialog::open_join_with_id;
 use super::meeting_proposal_card::meeting_proposal_cards;
@@ -26,6 +27,7 @@ use crate::call::calendar_now::{
     DEFAULT_GRID_VIEWPORT, FollowNow, MANUAL_SCROLL_EPSILON, NOW_BIAS_FRACTION, hour_height,
     now_scroll_offset_y, offset_differs, shows_hour_grid, work_start_scroll_offset_y,
 };
+use crate::call::lunar::{LunarDate, vietnam_holiday};
 use crate::call::schedule::DEFAULT_LENGTH_MINUTES;
 use crate::call::slot_select::{FormTimes, SlotSelection, minute_at};
 use crate::call::week_grid::{
@@ -43,6 +45,7 @@ const GUTTER_WIDTH: f32 = 50.;
 const UNIT_GUTTER_WIDTH: f32 = 60.;
 const HEADER_HEIGHT: f32 = 52.;
 const DAY_HEADER_HEIGHT: f32 = 56.;
+const LUNAR_DAY_HEADER_EXTRA: f32 = 16.;
 const ALL_DAY_HEIGHT: f32 = 26.;
 const BLOCK_GAP: f32 = 2.;
 const MINOR_LINE_OPACITY: f32 = 0.45;
@@ -81,7 +84,13 @@ const SMALL_TITLE_HEIGHT: f32 = 20.;
 const TODAY_MARK_HEIGHT: f32 = 3.;
 const NOW_DOT_SIZE: f32 = 8.;
 const CLOCK_TICK: Duration = Duration::from_secs(30);
-const CHROME_HEIGHT: f32 = HEADER_HEIGHT + DAY_HEADER_HEIGHT + ALL_DAY_HEIGHT;
+fn day_header_height(show_lunar: bool) -> f32 {
+    DAY_HEADER_HEIGHT + if show_lunar { LUNAR_DAY_HEADER_EXTRA } else { 0. }
+}
+
+fn chrome_height(show_lunar: bool) -> f32 {
+    HEADER_HEIGHT + day_header_height(show_lunar) + ALL_DAY_HEIGHT
+}
 const SELECTION_FILL_OPACITY: f32 = 0.24;
 /// Height below which the picked block drops its time label.
 const SELECTION_LABEL_HEIGHT: f32 = 18.;
@@ -106,6 +115,7 @@ pub struct CalendarView {
     /// Row height of one hour and minor lines per hour, from the time scale.
     hour_height: f32,
     steps_per_hour: usize,
+    show_lunar: bool,
     /// Block of empty slots picked on the hour grid for a new meeting.
     slot_selection: Option<SlotSelection>,
     slot_drag: Option<SlotDrag>,
@@ -151,6 +161,7 @@ impl CalendarView {
             shown: false,
             hour_height: hour_height(Default::default()),
             steps_per_hour: 2,
+            show_lunar: true,
             slot_selection: None,
             slot_drag: None,
             grid_focus: cx.focus_handle(),
@@ -160,8 +171,9 @@ impl CalendarView {
         }
     }
 
-    fn grid_viewport_height(window: &Window) -> f32 {
-        (f32::from(window.viewport_size().height) - CHROME_HEIGHT).max(DEFAULT_GRID_VIEWPORT * 0.5)
+    fn grid_viewport_height(&self, window: &Window) -> f32 {
+        (f32::from(window.viewport_size().height) - chrome_height(self.show_lunar))
+            .max(DEFAULT_GRID_VIEWPORT * 0.5)
     }
 
     fn align_scroll_to_now(&mut self, window: &Window) {
@@ -170,7 +182,7 @@ impl CalendarView {
             local.hour(),
             local.minute(),
             self.hour_height,
-            Self::grid_viewport_height(window),
+            self.grid_viewport_height(window),
             NOW_BIAS_FRACTION,
         );
         self.set_programmatic_offset(offset);
@@ -181,7 +193,7 @@ impl CalendarView {
         let offset = work_start_scroll_offset_y(
             work_start_minute,
             self.hour_height,
-            Self::grid_viewport_height(window),
+            self.grid_viewport_height(window),
         );
         self.set_programmatic_offset(offset);
     }
@@ -199,6 +211,7 @@ impl CalendarView {
             let prefs = &state.calendar_prefs;
             self.hour_height = hour_height(prefs.time_scale);
             self.steps_per_hour = prefs.time_scale.steps_per_hour() as usize;
+            self.show_lunar = prefs.show_lunar_calendar;
             (
                 state.calendar_scroll_to_now,
                 state.calendar_week.span,
@@ -673,22 +686,30 @@ impl CalendarView {
     }
 
     /// Day number above the full weekday name; today in the accent colour with its bar.
-    fn day_headers(&self, days: &[WeekDay], today: NaiveDate) -> impl IntoElement {
+    fn day_headers(&self, days: &[WeekDay], today: NaiveDate, show_lunar: bool) -> impl IntoElement {
         h_flex()
             .debug_selector(|| CALENDAR_DAY_HEADERS_TAG.into())
-            .h(px(DAY_HEADER_HEIGHT))
+            .h(px(day_header_height(show_lunar)))
             .flex_none()
             .border_b_1()
             .border_color(theme::border())
             .child(div().w(px(gutter_width())).flex_none())
             .children(days.iter().map(|day| {
                 let is_today = day.date == today;
+                let lunar = show_lunar.then(|| LunarDate::vietnam_from_solar(day.date));
+                let holiday_palette = show_lunar
+                    .then(|| vietnam_holiday(day.date))
+                    .flatten()
+                    .map(|h| (h, holiday_colors(h.kind)));
                 let (number_color, name_color) = if is_today {
                     (theme::accent_text(), theme::accent_text())
+                } else if let Some((_, (_, fg, _))) = holiday_palette {
+                    (fg, fg.opacity(0.9))
                 } else {
                     (theme::text(), theme::text_soft())
                 };
                 v_flex()
+                    .id(SharedString::from(format!("calendar-day-header-{}", day.date)))
                     .relative()
                     .flex_1()
                     .min_w_0()
@@ -697,7 +718,21 @@ impl CalendarView {
                     .px(px(12.))
                     .border_l_1()
                     .border_color(theme::border())
-                    .when(is_today, |header| {
+                    .when_some(holiday_palette, |header, (_, (bar, _, dark))| {
+                        header.bg(bar.opacity(if dark { 0.14 } else { 0.08 }))
+                    })
+                    .when_some(lunar, |header, lunar| {
+                        let tooltip_text = lunar.tooltip_label(day.date);
+                        header.tooltip(move |window, cx| {
+                            Tooltip::new(tooltip_text.clone()).build(window, cx)
+                        })
+                    })
+                    .when(is_today || holiday_palette.is_some(), |header| {
+                        let bar_color = if is_today {
+                            theme::accent()
+                        } else {
+                            holiday_palette.map(|(_, (bar, _, _))| bar).unwrap()
+                        };
                         header.child(
                             div()
                                 .absolute()
@@ -705,16 +740,41 @@ impl CalendarView {
                                 .left_0()
                                 .right_0()
                                 .h(px(TODAY_MARK_HEIGHT))
-                                .bg(theme::accent()),
+                                .bg(bar_color),
                         )
                     })
                     .child(
-                        div()
-                            .text_size(px(20.))
-                            .line_height(px(24.))
-                            .text_color(number_color)
-                            .when(is_today, |number| number.font_weight(FontWeight::SEMIBOLD))
-                            .child(format::calendar_day_number(day.date)),
+                        h_flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(20.))
+                                    .line_height(px(24.))
+                                    .text_color(number_color)
+                                    .when(is_today || holiday_palette.is_some(), |number| {
+                                        number.font_weight(FontWeight::SEMIBOLD)
+                                    })
+                                    .child(format::calendar_day_number(day.date)),
+                            )
+                            .when_some(holiday_palette, |row, (holiday, (bar, fg, dark))| {
+                                row.child(
+                                    div()
+                                        .min_w_0()
+                                        .h(px(18.))
+                                        .px(px(6.))
+                                        .flex()
+                                        .items_center()
+                                        .rounded(px(4.))
+                                        .bg(bar.opacity(if dark { 0.24 } else { 0.14 }))
+                                        .text_size(px(10.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(fg)
+                                        .truncate()
+                                        .child(holiday.short_label),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -723,6 +783,29 @@ impl CalendarView {
                             .truncate()
                             .child(weekday_name(day.date.weekday(), WeekdayWidth::Full)),
                     )
+                    .when_some(lunar, |header, lunar| {
+                        header.child(
+                            div()
+                                .text_size(px(11.))
+                                .line_height(px(14.))
+                                .truncate()
+                                .map(|el| {
+                                    if let Some((_, (_, fg, _))) = holiday_palette {
+                                        el.text_color(fg.opacity(0.9))
+                                            .font_weight(FontWeight::MEDIUM)
+                                    } else if lunar.is_first() {
+                                        el.text_color(theme::accent_text())
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                    } else if lunar.is_full_moon() {
+                                        el.text_color(theme::accent_text().opacity(0.82))
+                                            .font_weight(FontWeight::MEDIUM)
+                                    } else {
+                                        el.text_color(theme::text_muted())
+                                    }
+                                })
+                                .child(lunar.header_label()),
+                        )
+                    })
             }))
     }
 
@@ -1411,6 +1494,8 @@ impl Render for CalendarView {
             })
             .collect();
         let work_minutes = state.calendar_prefs.work_hours.minute_range();
+        let show_lunar = state.calendar_prefs.show_lunar_calendar;
+        self.show_lunar = show_lunar;
         let show_picker = !compact && !state.calendar_prefs.pane_hidden;
         // Width left for the header: window minus rail, island gaps and the pane.
         let header_width = window_width
@@ -1454,10 +1539,11 @@ impl Render for CalendarView {
                                 offset,
                                 layout.weekdays(),
                                 send_response,
+                                show_lunar,
                             ))
                         } else {
                             calendar
-                                .child(self.day_headers(&days, today))
+                                .child(self.day_headers(&days, today, show_lunar))
                                 .children(self.all_day_row(&days, &events, &colors, send_response))
                                 .child(self.grid(
                                     &days,

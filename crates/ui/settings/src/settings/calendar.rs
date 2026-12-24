@@ -29,6 +29,26 @@ pub fn render_view(calendar_state: &Entity<CalendarState>, cx: &App) -> Div {
             calendar_state.read(cx).calendar_layout().first_day,
         ))
         .child(open_expanded_row(calendar_state, prefs.open_expanded))
+        .child(show_lunar_row(calendar_state, prefs.show_lunar_calendar))
+}
+
+fn show_lunar_row(calendar_state: &Entity<CalendarState>, on: bool) -> impl IntoElement {
+    let calendar_state = calendar_state.clone();
+    toggle_row(
+        "settings-calendar-show-lunar",
+        tr("settings.calendar.show_lunar"),
+        tr("settings.calendar.show_lunar_detail"),
+        theme::text_muted(),
+        on,
+    )
+    .on_click(move |_, _, cx| {
+        calendar_state.update(cx, |state, cx| {
+            state.update_calendar_behaviour(
+                |prefs| prefs.show_lunar_calendar = !prefs.show_lunar_calendar,
+                cx,
+            )
+        })
+    })
 }
 
 /// Not in Teams, whose card always comes first: for people who always want the full details.
