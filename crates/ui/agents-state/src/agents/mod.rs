@@ -218,6 +218,41 @@ pub fn can_open_agent_session(settings: &AgentSettings, agent_id: &str) -> bool 
 }
 
 #[cfg(target_os = "macos")]
+fn first_command_token(command: &str) -> Option<String> {
+    let trimmed = command.trim_start();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut chars = trimmed.chars();
+    let first = chars.next()?;
+    if first == '"' || first == '\'' {
+        let rest = chars.as_str();
+        let end = rest.find(first)?;
+        let token = &rest[..end];
+        (!token.is_empty()).then(|| token.to_owned())
+    } else {
+        trimmed
+            .split_whitespace()
+            .next()
+            .filter(|token| !token.is_empty())
+            .map(str::to_owned)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn expand_home_dir(path: &str) -> String {
+    let trimmed = path.trim();
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+    if trimmed.is_empty() || trimmed == "~" {
+        home
+    } else if let Some(rest) = trimmed.strip_prefix("~/") {
+        format!("{home}/{rest}")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn macos_terminal_open_invocation(
     profile: &agents::AgentProfile,
     working_dir: &str,
@@ -230,18 +265,9 @@ fn macos_terminal_open_invocation(
     {
         return Err(tr("errors.invocation.invalid_session_id"));
     }
-    let cli = profile
-        .command
-        .split_whitespace()
-        .next()
-        .filter(|token| !token.is_empty())
-        .ok_or_else(|| tr("errors.invocation.empty_command"))?
-        .to_owned();
-    let cwd = if working_dir.trim().is_empty() {
-        std::env::var("HOME").unwrap_or_else(|_| ".".to_owned())
-    } else {
-        working_dir.trim().to_owned()
-    };
+    let cli = first_command_token(&profile.command)
+        .ok_or_else(|| tr("errors.invocation.empty_command"))?;
+    let cwd = expand_home_dir(working_dir);
     const SCRIPT: &str = concat!(
         "on run argv\n",
         "  set cwd to item 1 of argv\n",
@@ -249,7 +275,7 @@ fn macos_terminal_open_invocation(
         "  set sid to item 3 of argv\n",
         "  tell application \"Terminal\"\n",
         "    activate\n",
-        "    do script \"cd \" & quoted form of cwd & \" && \" & quoted form of cli & \" --resume \" & quoted form of sid\n",
+        "    do script \"cd -- \" & quoted form of cwd & \" && \" & quoted form of cli & \" --resume \" & quoted form of sid\n",
         "  end tell\n",
         "end run",
     );
@@ -284,7 +310,10 @@ fn open_run_session(run: &AgentRun, settings: &AgentSettings, cx: &mut App) {
         working_dir: run.working_dir.clone(),
         ..AgentAction::default()
     };
-    let invocation = if profile.open_session_command.trim().is_empty() {
+    let invocation = if profile.open_session_command.trim().is_empty()
+        && profile.environment == Environment::Host
+        && agents::supports_resume(profile)
+    {
         #[cfg(target_os = "macos")]
         {
             macos_terminal_open_invocation(profile, &run.working_dir, &run.session_id)

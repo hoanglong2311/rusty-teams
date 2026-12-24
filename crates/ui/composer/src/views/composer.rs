@@ -769,6 +769,7 @@ impl Composer {
         let (text, ranges) = &self.decorations;
         text.set(Vec::new(), cx);
         ranges.set(Vec::new(), cx);
+        self.clear_spelling(cx);
         self.input.update(cx, |state, cx| {
             state.set_value(content, window, cx);
             state.set_selected_range(end..end, cx);

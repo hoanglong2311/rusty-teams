@@ -280,7 +280,9 @@ fn detail_panel(run: &AgentRun, fill: Hsla) -> Div {
     if matches!(run.state, RunState::Failed { .. }) {
         let lines = run.log_lines();
         if lines.is_empty() {
-            return panel.child(tr("agents.run.no_output"));
+            return panel
+                .child(tr("agents.run.no_output"))
+                .children(detail_footer(run));
         }
         return panel
             .child(

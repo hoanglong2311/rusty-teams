@@ -1537,11 +1537,11 @@ impl NotificationCenter {
         });
         if closed {
             self.windows.remove(&id);
+            self.drag_offsets.remove(&id);
         }
     }
 
     fn drop_toast(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.drag_offsets.remove(&id);
         #[cfg(target_os = "linux")]
         self.queue_desktop_close(DesktopKey::Message(id));
         let fast = self.animated(FAST_FADE);

@@ -639,14 +639,12 @@ impl Render for ToastView {
                 }),
         };
         let hover_center = self.center.clone();
-        let drag_offset = self.drag_offset_x;
-        let opacity = model.opacity(Instant::now()) * (1.0 - (drag_offset / 240.0).clamp(0.0, 0.6));
         div()
             .id(("toast", id))
             .track_focus(&self.focus_handle)
             .relative()
             .size_full()
-            .opacity(opacity)
+            .opacity(model.opacity(Instant::now()))
             .rounded(toast_radius(window))
             .bg(fill)
             .border_1()
@@ -658,9 +656,8 @@ impl Render for ToastView {
             })
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, _| {
-                    this.drag_start_x =
-                        Some(platform::cursor_x().unwrap_or_else(|| f32::from(event.position.x)));
+                cx.listener(|this, _, _, _| {
+                    this.drag_start_x = platform::cursor_x();
                     this.drag_offset_x = 0.0;
                     this.suppress_click = false;
                 }),
@@ -673,10 +670,10 @@ impl Render for ToastView {
                     this.finish_drag(cx);
                     return;
                 }
-                let next = match platform::cursor_x() {
-                    Some(current_x) => (current_x - start_x).max(0.0),
-                    None => (this.drag_offset_x + (f32::from(event.position.x) - start_x)).max(0.0),
+                let Some(current_x) = platform::cursor_x() else {
+                    return;
                 };
+                let next = (current_x - start_x).max(0.0);
                 if next >= SWIPE_DRAG_THRESHOLD_PX {
                     this.suppress_click = true;
                 }
