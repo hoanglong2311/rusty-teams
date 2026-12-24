@@ -763,6 +763,12 @@ impl Composer {
         cx: &mut Context<Self>,
     ) {
         let end = draft.text().len();
+        // Clear stale text/range decorations before replacing the input text so `TextWrapper::update`
+        // inside `set_value` never lays out the new text with old byte ranges (`refresh_style` below
+        // re-applies the ranges for `draft`).
+        let (text, ranges) = &self.decorations;
+        text.set(Vec::new(), cx);
+        ranges.set(Vec::new(), cx);
         self.input.update(cx, |state, cx| {
             state.set_value(content, window, cx);
             state.set_selected_range(end..end, cx);

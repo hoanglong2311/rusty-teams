@@ -534,7 +534,7 @@ impl AppShell {
                     AgentRunsEvent::OpenSettings => {
                         this.open_settings(SettingsSection::Agents, window, cx)
                     }
-                    AgentRunsEvent::Finished(_) => {}
+                    AgentRunsEvent::Finished(_) | AgentRunsEvent::InsertIntoComposer { .. } => {}
                 },
             )
         });

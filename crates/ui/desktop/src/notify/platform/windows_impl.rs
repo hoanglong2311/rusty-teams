@@ -182,6 +182,10 @@ pub fn work_area_at(x: i32, y: i32) -> Option<WorkArea> {
     }
 }
 
+pub fn cursor_x() -> Option<f32> {
+    None
+}
+
 pub fn place(handle: NativeHandle, x: i32, y: i32, width: i32, height: i32) {
     unsafe {
         let _ = SetWindowPos(

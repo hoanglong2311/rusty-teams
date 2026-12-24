@@ -139,6 +139,31 @@ impl AgentRun {
         &self.steps[skipped..]
     }
 
+    pub fn all_steps(&self) -> &[(Duration, String)] {
+        &self.steps
+    }
+
+    pub fn full_output_text(&self) -> String {
+        if !self.final_text.trim().is_empty() {
+            return self.final_text.clone();
+        }
+        match &self.state {
+            RunState::Failed { log, message } => {
+                if log.is_empty() {
+                    message.clone()
+                } else {
+                    log.join("\n")
+                }
+            }
+            _ => self
+                .steps
+                .iter()
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    }
+
     pub fn log_lines(&self) -> &[String] {
         match &self.state {
             RunState::Failed { log, .. } => {
@@ -300,6 +325,10 @@ pub enum AgentRunsEvent {
     Finished(u64),
     StartRequested(StartRequest),
     OpenSettings,
+    InsertIntoComposer {
+        conversation_id: String,
+        text: String,
+    },
 }
 
 pub struct AgentRuns {
@@ -1387,6 +1416,20 @@ impl AgentRuns {
         )?;
         self.dismiss(run_id, cx);
         Ok(started)
+    }
+
+    pub fn insert_into_composer(&mut self, run_id: u64, cx: &mut Context<Self>) {
+        let Some(run) = self.runs.iter().find(|run| run.id == run_id) else {
+            return;
+        };
+        let text = run.full_output_text();
+        if text.trim().is_empty() {
+            return;
+        }
+        cx.emit(AgentRunsEvent::InsertIntoComposer {
+            conversation_id: run.conversation_id.clone(),
+            text,
+        });
     }
 
     pub fn dismiss(&mut self, run_id: u64, cx: &mut Context<Self>) {

@@ -1,7 +1,7 @@
 use gpui_kit::Window;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSFloatingWindowLevel, NSScreen, NSView, NSWindow};
+use objc2_app_kit::{NSApplication, NSEvent, NSFloatingWindowLevel, NSScreen, NSView, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -76,6 +76,11 @@ pub fn place(handle: NativeHandle, x: i32, y: i32, width: i32, height: i32) {
     place_rect(handle, x, y, width, height);
 }
 
+pub fn cursor_x() -> Option<f32> {
+    let _mtm = MainThreadMarker::new()?;
+    Some(NSEvent::mouseLocation().x as f32)
+}
+
 pub fn place_rect(handle: NativeHandle, x: i32, y: i32, width: i32, height: i32) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -86,11 +91,16 @@ pub fn place_rect(handle: NativeHandle, x: i32, y: i32, width: i32, height: i32)
     let Some(window) = live_window(handle, mtm) else {
         return;
     };
-    let frame = NSRect::new(
-        NSPoint::new(x as f64, primary_height - (y + height) as f64),
-        NSSize::new(width as f64, height as f64),
-    );
-    window.setFrame_display(frame, true);
+    let origin = NSPoint::new(x as f64, primary_height - (y + height) as f64);
+    let current = window.frame();
+    if (current.size.width - width as f64).abs() < 0.5
+        && (current.size.height - height as f64).abs() < 0.5
+    {
+        window.setFrameOrigin(origin);
+    } else {
+        let frame = NSRect::new(origin, NSSize::new(width as f64, height as f64));
+        window.setFrame_display(frame, true);
+    }
 }
 
 pub fn hide_window(handle: NativeHandle) {

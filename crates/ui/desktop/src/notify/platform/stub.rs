@@ -32,6 +32,11 @@ pub fn work_area_at(_x: i32, _y: i32) -> Option<WorkArea> {
 }
 
 #[cfg(not(target_os = "macos"))]
+pub fn cursor_x() -> Option<f32> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn place(_handle: NativeHandle, _x: i32, _y: i32, _width: i32, _height: i32) {}
 
 #[cfg(not(target_os = "macos"))]
