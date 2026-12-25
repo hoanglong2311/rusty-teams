@@ -224,3 +224,9 @@ pub fn open_release(tag: &str, cx: &mut App) {
     let url = release_feed::release_page_url(tag);
     app_base::open_link::open_url(cx, &url);
 }
+
+pub fn dismiss_available(cx: &mut App) {
+    if matches!(stage(cx), Stage::Available { .. }) {
+        set_stage(Stage::Idle, cx);
+    }
+}

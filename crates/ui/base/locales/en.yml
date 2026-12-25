@@ -587,7 +587,7 @@ install:
   auto_updates: Updates
   auto_updates_detail: Look for new releases. An installed copy updates itself; other copies open the release page
   update_available_title: Update available
-  update_available_body: "Rusty Teams %{version} is available. You have %{current}."
+  update_available_body: "TeamsMe %{version} is available. You have %{current}."
   update_now: Update
   update_downloading: "Downloading %{version}... %{percent}%"
   hide: Hide

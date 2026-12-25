@@ -379,7 +379,7 @@ install:
   auto_updates: Updates
   auto_updates_detail: Zoekt naar nieuwe versies. Een geïnstalleerde kopie werkt zichzelf bij; andere kopieën openen de versiepagina
   update_available_title: Update beschikbaar
-  update_available_body: "Rusty Teams %{version} is beschikbaar. Jij hebt %{current}."
+  update_available_body: "TeamsMe %{version} is beschikbaar. Jij hebt %{current}."
   update_now: Bijwerken
   update_downloading: "%{version} downloaden... %{percent}%"
   hide: Verbergen

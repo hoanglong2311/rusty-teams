@@ -120,6 +120,26 @@ fn decline(tag: &str, cx: &mut App) {
     }
 }
 
+/// Tag currently shown in the compact title-bar update pill, if any.
+pub fn notice_tag(cx: &App) -> Option<String> {
+    match stage(cx) {
+        Stage::Notice(tag) => Some(tag),
+        _ => None,
+    }
+}
+
+pub fn dismiss_notice(tag: &str, cx: &mut App) {
+    decline(tag, cx);
+    set_stage(Stage::Idle, cx);
+}
+
+pub fn open_notice_release(tag: &str, cx: &mut App) {
+    let url = release_feed::release_page_url(tag);
+    decline(tag, cx);
+    set_stage(Stage::Idle, cx);
+    app_base::open_link::open_url(cx, &url);
+}
+
 /// A newer release a previous run downloaded but did not install ("Later").
 fn staged_update(running_tag: &str) -> Option<String> {
     let paths = updater::current_paths()?;
@@ -275,7 +295,9 @@ fn check_notice(manual: bool, cx: &mut App) {
     };
     ensure_state(cx);
     if matches!(stage(cx), Stage::Notice(_)) {
-        open_dialog(cx);
+        if manual {
+            cx.refresh_windows();
+        }
         return;
     }
     if manual {
@@ -287,7 +309,6 @@ fn check_notice(manual: bool, cx: &mut App) {
         cx.update(|cx| match found {
             Ok(Some(update)) if manual || declined(cx).as_deref() != Some(&update.tag) => {
                 set_stage(Stage::Notice(update.tag), cx);
-                show_when_window_is_open(cx);
             }
             Ok(Some(_)) => {}
             Ok(None) if manual => notice(tr("install.up_to_date"), cx),

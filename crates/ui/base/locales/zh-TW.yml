@@ -587,7 +587,7 @@ install:
   auto_updates: 更新
   auto_updates_detail: 自動尋找新版本。已安裝的複本會自行更新；其他複本會開啟發佈頁面
   update_available_title: 有可用的更新
-  update_available_body: "已有 Rusty Teams %{version} 可供更新。您目前的版本為 %{current}。"
+  update_available_body: "已有 TeamsMe %{version} 可供更新。您目前的版本為 %{current}。"
   update_now: 立即更新
   update_downloading: "正在下載 %{version}... %{percent}%"
   hide: 隱藏

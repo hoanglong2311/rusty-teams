@@ -587,7 +587,7 @@ install:
   auto_updates: Оновлення
   auto_updates_detail: Шукати нові випуски. Встановлена копія оновлюється сама; інші копії відкривають сторінку випуску
   update_available_title: Доступне оновлення
-  update_available_body: "Доступна версія Rusty Teams %{version}. У вас %{current}."
+  update_available_body: "Доступна версія TeamsMe %{version}. У вас %{current}."
   update_now: Оновити
   update_downloading: "Завантаження %{version}... %{percent}%"
   hide: Приховати
