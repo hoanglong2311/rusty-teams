@@ -294,6 +294,15 @@ fn check_notice(manual: bool, cx: &mut App) {
         return;
     };
     ensure_state(cx);
+    #[cfg(target_os = "macos")]
+    {
+        if app_base::macos_update::current_app_bundle()
+            .is_some_and(|bundle| app_base::macos_update::can_replace_bundle(&bundle))
+        {
+            crate::app_update::check_in_background(manual, declined(cx), cx);
+            return;
+        }
+    }
     if matches!(stage(cx), Stage::Notice(_)) {
         if manual {
             cx.refresh_windows();

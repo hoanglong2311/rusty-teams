@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::release_signature;
 use crate::updater::UpdatePaths;
 
-pub const FIRST_CHECK_DELAY: Duration = Duration::from_secs(60);
+pub const FIRST_CHECK_DELAY: Duration = Duration::from_secs(15);
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const DEFAULT_RELEASES_REPO: &str = "hoanglong2311/rusty-teams";
 
@@ -205,7 +205,7 @@ pub fn newest_update<'a>(
 }
 
 pub fn verify_download(asset: &ReleaseAsset, bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() as u64 != asset.size {
+    if asset.size > 0 && bytes.len() as u64 != asset.size {
         return Err(format!("size {} instead of {}", bytes.len(), asset.size));
     }
     if !bytes.starts_with(EXECUTABLE_MAGIC) {
@@ -355,6 +355,80 @@ async fn get(
     }
 }
 
+fn is_rate_limited_error(err: &str) -> bool {
+    err.contains("403") || err.contains("429")
+}
+
+fn tag_from_location(location: &str) -> Option<String> {
+    let (_, tag) = location.rsplit_once("/releases/tag/")?;
+    let tag = tag.split(['?', '#', '/']).next()?.trim();
+    (!tag.is_empty()).then(|| tag.to_owned())
+}
+
+fn release_from_sha256sums(repo: &str, tag: &str, sums: &str) -> Release {
+    let mut assets = Vec::new();
+    for line in sums.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        let name = name.trim_start_matches('*');
+        if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            assets.push(ReleaseAsset {
+                name: name.to_owned(),
+                browser_download_url: format!(
+                    "https://github.com/{repo}/releases/download/{tag}/{name}"
+                ),
+                size: 0,
+                digest: Some(format!("{SHA256_PREFIX}{hash}")),
+            });
+        }
+    }
+    Release {
+        tag_name: tag.to_owned(),
+        draft: false,
+        prerelease: false,
+        assets,
+    }
+}
+
+async fn fetch_latest_fallback(client: &HttpClient) -> Result<Vec<Release>, String> {
+    let repo = releases_repo();
+    let latest_url = format!("https://github.com/{repo}/releases/latest");
+    let response = client
+        .get(&latest_url, ().into(), false)
+        .await
+        .map_err(|error| error.to_string())?;
+    let location = response
+        .headers()
+        .get("location")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| format!("latest redirect missing location (status {})", response.status()))?;
+    let tag = tag_from_location(location)
+        .ok_or_else(|| format!("unexpected latest redirect location: {location}"))?;
+    let sums_url = format!("https://github.com/{repo}/releases/download/{tag}/SHA256SUMS");
+    let sums = match get(client, &sums_url, None).await {
+        Ok(bytes) => String::from_utf8(bytes).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    Ok(vec![release_from_sha256sums(repo, &tag, &sums)])
+}
+
+/// Fetches releases from GitHub API, falling back to non-API web redirect + SHA256SUMS
+/// when the shared IP hits GitHub's 60 req/hr unauthenticated rate limit (403/429).
+async fn fetch_releases(client: &HttpClient) -> Result<Vec<Release>, String> {
+    match get(client, &releases_url(), None).await {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
+        Err(api_err) if is_rate_limited_error(&api_err) => fetch_latest_fallback(client)
+            .await
+            .map_err(|_| api_err),
+        Err(api_err) => Err(api_err),
+    }
+}
+
 /// Looks for a newer tag, without requiring an asset and without downloading.
 pub fn find_release(
     running_tag: &'static str,
@@ -362,9 +436,7 @@ pub fn find_release(
 ) -> Task<Result<Option<TaggedRelease>, String>> {
     let client = cx.http_client();
     cx.background_executor().spawn(async move {
-        let releases: Vec<Release> =
-            serde_json::from_slice(&get(&client, &releases_url(), None).await?)
-                .map_err(|error| error.to_string())?;
+        let releases = fetch_releases(&client).await?;
         Ok(
             newest_release(running_tag, &releases).map(|release| TaggedRelease {
                 tag: release.tag_name.clone(),
@@ -380,9 +452,7 @@ pub fn find_update(
 ) -> Task<Result<Option<AvailableUpdate>, String>> {
     let client = cx.http_client();
     cx.background_executor().spawn(async move {
-        let releases: Vec<Release> =
-            serde_json::from_slice(&get(&client, &releases_url(), None).await?)
-                .map_err(|error| error.to_string())?;
+        let releases = fetch_releases(&client).await?;
         Ok(
             newest_update(running_tag, &releases).map(|(release, asset)| AvailableUpdate {
                 tag: release.tag_name.clone(),
@@ -471,9 +541,7 @@ pub fn check_app_update(
 ) -> Task<Result<UpdateCheckResult, String>> {
     let client = cx.http_client();
     cx.background_executor().spawn(async move {
-        let releases: Vec<Release> =
-            serde_json::from_slice(&get(&client, &releases_url(), None).await?)
-                .map_err(|error| error.to_string())?;
+        let releases = fetch_releases(&client).await?;
         Ok(check_update_from_releases(
             running_tag,
             pkg_version,
@@ -786,5 +854,36 @@ mod tests {
         }));
         assert!(!already_staged(&paths, "v0.3.0"));
         assert!(!partial_path(&paths.update_exe).exists());
+    }
+
+    #[test]
+    fn fallback_parses_latest_redirect_tag_and_sha256sums() {
+        assert!(is_rate_limited_error("status 403 Forbidden"));
+        assert!(is_rate_limited_error("status 429 Too Many Requests"));
+        assert!(!is_rate_limited_error("status 404 Not Found"));
+        assert_eq!(
+            tag_from_location("https://github.com/hoanglong2311/rusty-teams/releases/tag/v0.11.12"),
+            Some("v0.11.12".to_owned())
+        );
+        assert_eq!(
+            tag_from_location("https://github.com/org/repo/releases/tag/v1.2.3?ref=x"),
+            Some("v1.2.3".to_owned())
+        );
+        assert_eq!(tag_from_location("https://github.com/org/repo/releases"), None);
+
+        let sha = "09ebe8d9072f3b9fbb4ce2c484d505309fac0e367239992bfb00ecef788210c5";
+        let sums = format!("{sha}  rusty-teams-0.11.12-macos-arm64.zip\nnot-a-hash file.txt\n");
+        let parsed = release_from_sha256sums("hoanglong2311/rusty-teams", "v0.11.12", &sums);
+        assert_eq!(parsed.tag_name, "v0.11.12");
+        assert_eq!(parsed.assets.len(), 1);
+        assert_eq!(parsed.assets[0].name, "rusty-teams-0.11.12-macos-arm64.zip");
+        assert_eq!(
+            parsed.assets[0].digest.as_deref(),
+            Some("sha256:09ebe8d9072f3b9fbb4ce2c484d505309fac0e367239992bfb00ecef788210c5")
+        );
+        assert_eq!(
+            parsed.assets[0].browser_download_url,
+            "https://github.com/hoanglong2311/rusty-teams/releases/download/v0.11.12/rusty-teams-0.11.12-macos-arm64.zip"
+        );
     }
 }
