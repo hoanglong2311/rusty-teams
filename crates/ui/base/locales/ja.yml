@@ -530,7 +530,7 @@ install:
   auto_updates: 更新
   auto_updates_detail: 新しいリリースを確認します。インストール済みのコピーは自動で更新され、それ以外のコピーではリリース ページが開きます
   update_available_title: 更新プログラムがあります
-  update_available_body: "Rusty Teams %{version} が利用できます。現在のバージョンは %{current} です。"
+  update_available_body: "TeamsMe %{version} が利用できます。現在のバージョンは %{current} です。"
   update_now: 更新
   update_downloading: "%{version} をダウンロードしています... %{percent}%"
   hide: 非表示

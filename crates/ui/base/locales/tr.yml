@@ -587,7 +587,7 @@ install:
   auto_updates: Güncellemeler
   auto_updates_detail: Yeni sürümleri ara. Yüklü bir kopya kendini günceller; diğer kopyalar sürüm sayfasını açar
   update_available_title: Güncelleme mevcut
-  update_available_body: Rusty Teams %{version} kullanılabilir. Sizdeki sürüm %{current}.
+  update_available_body: TeamsMe %{version} kullanılabilir. Sizdeki sürüm %{current}.
   update_now: Güncelle
   update_downloading: "%{version} indiriliyor... %{percent}%"
   hide: Gizle

@@ -587,7 +587,7 @@ install:
   auto_updates: 更新
   auto_updates_detail: 检查是否有新版本。已安装的副本可自行更新，其他副本会打开发布页面
   update_available_title: 有可用更新
-  update_available_body: "Rusty Teams %{version} 现已推出。你当前使用的是 %{current}。"
+  update_available_body: "TeamsMe %{version} 现已推出。你当前使用的是 %{current}。"
   update_now: 更新
   update_downloading: "正在下载 %{version}… %{percent}%"
   hide: 隐藏

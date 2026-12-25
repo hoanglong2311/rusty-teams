@@ -68,13 +68,24 @@ pub fn percent(progress: &AtomicU64, total: u64) -> u64 {
 }
 
 pub fn check_for_updates(cx: &mut App) {
+    check_with_options(true, None, cx);
+}
+
+/// Checks for updates without clobbering a tag dismissed with "Not now" during background polls.
+pub fn check_in_background(manual: bool, declined_tag: Option<String>, cx: &mut App) {
+    check_with_options(manual, declined_tag, cx);
+}
+
+fn check_with_options(manual: bool, declined_tag: Option<String>, cx: &mut App) {
     if matches!(
         stage(cx),
-        Stage::Checking | Stage::Downloading { .. } | Stage::Preparing { .. }
+        Stage::Checking | Stage::Downloading { .. } | Stage::Preparing { .. } | Stage::ReadyToRestart { .. }
     ) {
         return;
     }
-    set_stage(Stage::Checking, cx);
+    if manual {
+        set_stage(Stage::Checking, cx);
+    }
     let find = release_feed::check_app_update(
         app_base::version::release_tag(),
         env!("CARGO_PKG_VERSION"),
@@ -84,9 +95,14 @@ pub fn check_for_updates(cx: &mut App) {
         let found = find.await;
         cx.update(|cx| match found {
             Ok(UpdateCheckResult::UpToDate { latest_tag }) => {
-                set_stage(Stage::UpToDate { latest_tag }, cx);
+                if manual {
+                    set_stage(Stage::UpToDate { latest_tag }, cx);
+                }
             }
             Ok(UpdateCheckResult::Available(update)) => {
+                if !manual && declined_tag.as_deref() == Some(update.tag.as_str()) {
+                    return;
+                }
                 let can_install = macos_update::current_app_bundle()
                     .is_some_and(|bundle| macos_update::can_replace_bundle(&bundle));
                 set_stage(
@@ -98,13 +114,17 @@ pub fn check_for_updates(cx: &mut App) {
                 );
             }
             Err(detail) => {
-                set_stage(
-                    Stage::Failed {
-                        detail,
-                        fallback_tag: None,
-                    },
-                    cx,
-                );
+                if manual {
+                    set_stage(
+                        Stage::Failed {
+                            detail,
+                            fallback_tag: None,
+                        },
+                        cx,
+                    );
+                } else {
+                    log::warn!("update check failed: {detail}");
+                }
             }
         });
     })
@@ -223,4 +243,10 @@ pub fn restart_to_apply(cx: &mut App) {
 pub fn open_release(tag: &str, cx: &mut App) {
     let url = release_feed::release_page_url(tag);
     app_base::open_link::open_url(cx, &url);
+}
+
+pub fn dismiss_available(cx: &mut App) {
+    if matches!(stage(cx), Stage::Available { .. }) {
+        set_stage(Stage::Idle, cx);
+    }
 }

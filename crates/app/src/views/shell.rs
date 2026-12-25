@@ -6,6 +6,10 @@ mod team_keys;
 use crate::i18n::{tr, tr_with};
 use std::sync::Arc;
 
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{elevation, h_flex, v_flex};
 use gpui_kit::*;
 
@@ -1740,6 +1744,7 @@ impl Render for AppShell {
                     &self.update,
                     cx.listener(|this, _, _, cx| this.restart_into_update(cx)),
                 ),
+                update_pill_button(window_width, cx),
                 Some(ui_version_button(&self.state, cx)),
                 downloads,
                 Some(settings_more),
@@ -2047,6 +2052,458 @@ fn rising_in(islands: Div, splash: &Splash, window: &mut Window, cx: &App) -> An
         .top(px(splash::CONTENT_RISE_OFFSET * (1. - delta)))
         .opacity(delta)
         .into_any_element()
+}
+
+fn version_pill_colors(dark: bool, outdated: bool) -> (Hsla, Hsla, Hsla) {
+    if outdated {
+        if dark {
+            (
+                hsla(43. / 360., 0.96, 0.56, 0.22),
+                hsla(43. / 360., 0.96, 0.60, 0.60),
+                rgb(0xfcd34d).into(),
+            )
+        } else {
+            (
+                hsla(45. / 360., 0.93, 0.52, 0.24),
+                hsla(36. / 360., 0.95, 0.44, 0.65),
+                rgb(0x92400e).into(),
+            )
+        }
+    } else if dark {
+        (
+            hsla(142. / 360., 0.71, 0.45, 0.20),
+            hsla(142. / 360., 0.71, 0.50, 0.55),
+            rgb(0x4ade80).into(),
+        )
+    } else {
+        (
+            hsla(142. / 360., 0.72, 0.38, 0.16),
+            hsla(142. / 360., 0.72, 0.36, 0.50),
+            rgb(0x166534).into(),
+        )
+    }
+}
+
+fn up_to_date_pill(
+    running: String,
+    checking: bool,
+    compact: bool,
+    dark: bool,
+) -> AnyElement {
+    let (bg, border, fg) = version_pill_colors(dark, false);
+    let tip = if checking {
+        format!("TeamsMe {running} — checking for updates…")
+    } else {
+        format!("TeamsMe {running} — up to date")
+    };
+    let label = if compact {
+        if checking { "…" } else { "✓" }.to_owned()
+    } else if checking {
+        format!("● {running}…")
+    } else {
+        format!("● {running}")
+    };
+    let trigger = Button::new("title-bar-update-pill")
+        .xsmall()
+        .ghost()
+        .h(px(24.))
+        .px(px(if compact { 8. } else { 10. }))
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .text_color(fg)
+        .tooltip(tip)
+        .label(label);
+    Popover::new("title-bar-update-popover")
+        .anchor(Anchor::TopRight)
+        .p(px(0.))
+        .trigger(trigger)
+        .content(move |_, _, _| {
+            let running = running.clone();
+            let tag_notes = running.clone();
+            let status_text = if checking {
+                "Checking for updates in the background…".to_owned()
+            } else {
+                "You're running the latest version. Updates check automatically.".to_owned()
+            };
+            let badge_text = if checking { "Checking" } else { "Up to date" };
+            v_flex()
+                .w(px(300.))
+                .p(px(14.))
+                .gap(px(8.))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme::text())
+                                .child(format!("TeamsMe {running}")),
+                        )
+                        .child(
+                            div()
+                                .px(px(6.))
+                                .py(px(1.))
+                                .rounded_full()
+                                .bg(bg)
+                                .border_1()
+                                .border_color(border)
+                                .text_size(px(9.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(fg)
+                                .child(badge_text),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme::text_muted())
+                        .child(status_text),
+                )
+                .child(
+                    div()
+                        .id("update-pill-notes")
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::accent_text())
+                        .hover(|el| el.underline())
+                        .child("View release notes ↗")
+                        .on_click(move |_, _, cx| {
+                            app_settings::app_update::open_release(&tag_notes, cx);
+                        }),
+                )
+        })
+        .into_any_element()
+}
+
+fn available_update_pill(
+    tag: String,
+    running: String,
+    update: Option<(app_base::release_feed::AvailableUpdate, bool)>,
+    compact: bool,
+    dark: bool,
+) -> AnyElement {
+    let (bg, border, fg) = version_pill_colors(dark, true);
+    let tip = format!("TeamsMe {tag} available (current: {running})");
+    let trigger = Button::new("title-bar-update-pill")
+        .xsmall()
+        .ghost()
+        .h(px(24.))
+        .px(px(if compact { 8. } else { 10. }))
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .text_color(fg)
+        .tooltip(tip)
+        .label(if compact {
+            "↑".to_owned()
+        } else {
+            format!("● ↑ {tag}")
+        });
+    Popover::new("title-bar-update-popover")
+        .anchor(Anchor::TopRight)
+        .p(px(0.))
+        .trigger(trigger)
+        .content(move |_, _, cx| {
+            let popover = cx.entity().downgrade();
+            let popover_later = popover.clone();
+            let popover_primary = popover.clone();
+            let tag = tag.clone();
+            let tag_notes = tag.clone();
+            let tag_open = tag.clone();
+            let running = running.clone();
+            let update = update.clone();
+            v_flex()
+                .w(px(300.))
+                .p(px(14.))
+                .gap(px(8.))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme::text())
+                                .child(format!("TeamsMe {tag}")),
+                        )
+                        .child(
+                            div()
+                                .px(px(6.))
+                                .py(px(1.))
+                                .rounded_full()
+                                .bg(bg)
+                                .border_1()
+                                .border_color(border)
+                                .text_size(px(9.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(fg)
+                                .child("Latest"),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme::text_muted())
+                        .child(format!("You have {running}")),
+                )
+                .child(
+                    div()
+                        .id("update-pill-notes")
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(fg)
+                        .hover(|el| el.underline())
+                        .child("View release notes ↗")
+                        .on_click(move |_, _, cx| {
+                            app_settings::app_update::open_release(&tag_notes, cx);
+                        }),
+                )
+                .child(div().w_full().h(px(1.)).bg(theme::border()))
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .items_center()
+                        .child(
+                            Button::new("update-pill-not-now")
+                                .small()
+                                .ghost()
+                                .label(tr("install.not_now"))
+                                .on_click(move |_, window, cx| {
+                                    popover_later
+                                        .update(cx, |p, cx| p.dismiss(window, cx))
+                                        .ok();
+                                }),
+                        )
+                        .child(match update {
+                            Some((available, true)) => Button::new("update-pill-primary")
+                                .small()
+                                .primary()
+                                .label(tr("install.update_now"))
+                                .on_click(move |_, window, cx| {
+                                    popover_primary
+                                        .update(cx, |p, cx| p.dismiss(window, cx))
+                                        .ok();
+                                    app_settings::app_update::start_update(available.clone(), cx);
+                                }),
+                            _ => Button::new("update-pill-primary")
+                                .small()
+                                .primary()
+                                .label(tr("install.open_release"))
+                                .on_click(move |_, window, cx| {
+                                    app_settings::app_update::dismiss_available(cx);
+                                    crate::linux_update::open_notice_release(&tag_open, cx);
+                                    popover_primary
+                                        .update(cx, |p, cx| p.dismiss(window, cx))
+                                        .ok();
+                                }),
+                        }),
+                )
+        })
+        .into_any_element()
+}
+
+fn update_pill_button(window_width: f32, cx: &App) -> Option<AnyElement> {
+    use app_settings::app_update;
+    const COMPACT_TITLE_BAR_WIDTH: f32 = 960.;
+    let compact = window_width < COMPACT_TITLE_BAR_WIDTH;
+    let running = app_base::version::release_tag()
+        .unwrap_or(concat!("v", env!("CARGO_PKG_VERSION")))
+        .to_owned();
+    let dark = theme::background().l < 0.5;
+    let blue: Hsla = if dark {
+        rgb(0x3b82f6).into()
+    } else {
+        rgb(0x2563eb).into()
+    };
+    let blue_text: Hsla = if dark {
+        rgb(0x93c5fd).into()
+    } else {
+        rgb(0x1d4ed8).into()
+    };
+
+    match app_update::stage(cx) {
+        app_update::Stage::ReadyToRestart { tag, .. } => {
+            let (bg, border, fg) = version_pill_colors(dark, true);
+            let tip = format!("TeamsMe {tag} ready to restart");
+            let label = if compact {
+                "↻".to_owned()
+            } else {
+                "↻ Restart to update".to_owned()
+            };
+            let trigger = Button::new("title-bar-update-pill")
+                .xsmall()
+                .ghost()
+                .h(px(24.))
+                .px(px(if compact { 8. } else { 10. }))
+                .rounded_full()
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .text_color(fg)
+                .tooltip(tip)
+                .label(label);
+            Some(
+                Popover::new("title-bar-update-popover")
+                    .anchor(Anchor::TopRight)
+                    .p(px(0.))
+                    .trigger(trigger)
+                    .content(move |_, _, cx| {
+                        let popover = cx.entity().downgrade();
+                        let tag = tag.clone();
+                        v_flex()
+                            .w(px(300.))
+                            .p(px(14.))
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme::text())
+                                    .child(tr("install.update_ready_title")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(theme::text_muted())
+                                    .child(format!("TeamsMe {tag} verified and staged.")),
+                            )
+                            .child(
+                                h_flex()
+                                    .pt(px(4.))
+                                    .justify_between()
+                                    .items_center()
+                                    .child(
+                                        Button::new("update-pill-later")
+                                            .small()
+                                            .ghost()
+                                            .label(tr("install.later"))
+                                            .on_click(move |_, window, cx| {
+                                                popover
+                                                    .update(cx, |p, cx| p.dismiss(window, cx))
+                                                    .ok();
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("update-pill-restart")
+                                            .small()
+                                            .primary()
+                                            .label(tr("install.restart_now"))
+                                            .on_click(|_, _, cx| app_update::restart_to_apply(cx)),
+                                    ),
+                            )
+                    })
+                    .into_any_element(),
+            )
+        }
+        app_update::Stage::Downloading {
+            tag,
+            progress,
+            total,
+        } => {
+            let pct = app_update::percent(&progress, total);
+            let tip = if total > 0 {
+                format!("Downloading TeamsMe {tag} ({pct}%)")
+            } else {
+                format!("Downloading TeamsMe {tag}…")
+            };
+            let label = if total == 0 {
+                if compact { "↓" } else { "↓ Updating…" }.to_owned()
+            } else if compact {
+                format!("{pct}%")
+            } else {
+                format!("↓ Updating {pct}%")
+            };
+            Some(
+                div()
+                    .id("title-bar-update-pill")
+                    .relative()
+                    .overflow_hidden()
+                    .flex_none()
+                    .h(px(24.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .bg(blue.opacity(if dark { 0.16 } else { 0.1 }))
+                    .border_1()
+                    .border_color(blue.opacity(0.45))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(relative(pct as f32 / 100.))
+                            .bg(blue.opacity(if dark { 0.24 } else { 0.16 })),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(blue_text)
+                            .child(label),
+                    )
+                    .into_any_element(),
+            )
+        }
+        app_update::Stage::Preparing { tag } => {
+            let tip = format!("Preparing TeamsMe {tag}");
+            Some(
+                div()
+                    .id("title-bar-update-pill")
+                    .flex_none()
+                    .h(px(24.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .bg(blue.opacity(if dark { 0.16 } else { 0.1 }))
+                    .border_1()
+                    .border_color(blue.opacity(0.45))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(blue_text)
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(if compact { "…" } else { "Preparing…" })
+                    .into_any_element(),
+            )
+        }
+        app_update::Stage::Available {
+            update,
+            can_install,
+        } => Some(available_update_pill(
+            update.tag.clone(),
+            running,
+            Some((update, can_install)),
+            compact,
+            dark,
+        )),
+        app_update::Stage::Checking => Some(up_to_date_pill(running, true, compact, dark)),
+        app_update::Stage::Failed { .. } => {
+            if let Some(tag) = crate::linux_update::notice_tag(cx) {
+                Some(available_update_pill(tag, running, None, compact, dark))
+            } else {
+                Some(up_to_date_pill(running, false, compact, dark))
+            }
+        }
+        app_update::Stage::Idle | app_update::Stage::UpToDate { .. } => {
+            if let Some(tag) = crate::linux_update::notice_tag(cx) {
+                Some(available_update_pill(tag, running, None, compact, dark))
+            } else {
+                Some(up_to_date_pill(running, false, compact, dark))
+            }
+        }
+    }
 }
 
 fn ui_version_button(state: &Entity<AppState>, cx: &App) -> AnyElement {
