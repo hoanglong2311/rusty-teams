@@ -848,3 +848,12 @@ shared_tab:
   copy_links: "Koppelingen kopiëren (%{count})"
 attachments:
   files_external: Bestanden kunnen niet worden verzonden in chats met mensen buiten je organisatie.
+org_office:
+  alone: "Voor deze persoon is geen manager of team bekend."
+  door: "Naar het kantoor van %{name}"
+  find_me: "Vind mij"
+  legend: "Helder scherm: aan het bureau. Kopje: afwezig. Vervaagd: offline."
+  loading: "Kantoor laden..."
+  open: "Kantoorweergave openen"
+  profile: "Profiel"
+  team_of: "Team van %{count}"

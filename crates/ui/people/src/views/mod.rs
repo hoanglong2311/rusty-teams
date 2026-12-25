@@ -4,6 +4,7 @@ pub mod channel_menu;
 pub mod chat_menu;
 pub mod new_chat;
 pub mod new_meeting_dialog;
+pub mod org_office;
 pub mod profile_card;
 pub mod switcher;
 pub mod switcher_server;

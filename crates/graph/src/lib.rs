@@ -37,5 +37,5 @@ pub use outgoing::{
     hosted_image_order,
 };
 pub use page::Page;
-pub use profile::{OrgPerson, ProfileDetails, UserProfile};
+pub use profile::{OrgPerson, ProfileDetails, ReportCount, ReportsExtent, UserProfile};
 pub use target::MessageTarget;
