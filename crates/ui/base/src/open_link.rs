@@ -27,20 +27,35 @@ pub fn openable_url(raw: &str) -> Option<String> {
         !target.contains('\\') && web_document(target).is_some()
     } else if OFFICE_SCHEMES.contains(&scheme) {
         // Only `<command>[|<command>…]|u|<https document>`: other `|` arguments could hide a UNC path.
-        matches!(
-            target.split('|').collect::<Vec<_>>()[..],
-            [ref commands @ .., "u", document]
-                if !commands.is_empty()
-                    && commands.iter().all(|command| {
-                        !command.is_empty() && command.bytes().all(|b| b.is_ascii_alphanumeric())
-                    })
-                    && !document.contains('\\')
-                    && web_document(document).is_some()
-        )
+        // Accept either raw `|` or `%7C`-encoded delimiters (never mixed) because macOS requires `%7C`.
+        is_allowed_office_target(target)
     } else {
         false
     };
     allowed.then(|| url.into())
+}
+
+fn is_allowed_office_target(target: &str) -> bool {
+    let has_raw = target.contains('|');
+    let has_encoded = target.contains("%7C") || target.contains("%7c");
+    if has_raw && has_encoded {
+        return false;
+    }
+    let normalized = if has_encoded {
+        std::borrow::Cow::Owned(target.replace("%7C", "|").replace("%7c", "|"))
+    } else {
+        std::borrow::Cow::Borrowed(target)
+    };
+    matches!(
+        normalized.split('|').collect::<Vec<_>>()[..],
+        [ref commands @ .., "u", document]
+            if !commands.is_empty()
+                && commands.iter().all(|command| {
+                    !command.is_empty() && command.bytes().all(|b| b.is_ascii_alphanumeric())
+                })
+                && !document.contains('\\')
+                && web_document(document).is_some()
+    )
 }
 
 /// The raw text must already be the parsed form: Office gets the raw text, so a form the
@@ -87,6 +102,8 @@ mod tests {
             "ms-word:ofe|u|https://contoso.sharepoint.com/a.docx",
             "ms-word:ofe|ofc|u|https://contoso.sharepoint.com/a.docx",
             "ms-word:ofe|u|https://contoso.sharepoint.com/a.docx?web=1",
+            "ms-word:ofe%7Cu%7Chttps://contoso.sharepoint.com/a%20%E6%B8%AC.docx",
+            "ms-word:ofe%7Cofc%7Cu%7Chttps://contoso.sharepoint.com/a.docx",
             "mailto:someone@example.com?subject=Hi",
         ] {
             assert!(is_openable_url(url), "{url}");
@@ -105,6 +122,12 @@ mod tests {
             "ms-word:ofe|u|\\\\203.0.113.5\\s\\a.docx",
             "ms-word:ofe|u|\\\\203.0.113.5\\s\\a.docx|s|https://contoso.sharepoint.com/x",
             "ms-word:ofe|u|https://contoso.sharepoint.com/a.docx|u|\\\\203.0.113.5\\s\\a.docx",
+            "ms-word:ofe%7Cu%7C\\\\203.0.113.5\\s\\a.docx",
+            "ms-word:ofe%7Cu%7Chttps://contoso.sharepoint.com/a.docx%7Cu%7C\\\\203.0.113.5\\s\\a.docx",
+            "ms-word:ofe%7Cu%7Chttps://contoso.sharepoint.com/a.docx|u|\\\\203.0.113.5\\s\\a.docx",
+            "ms-word:ofe|u|https://contoso.sharepoint.com/a.docx%7Cu%7C\\\\203.0.113.5\\s\\a.docx",
+            "ms-word:ofe%7Cu|https://contoso.sharepoint.com/a.docx",
+            "ms-word:ofe%7Cu%7Chttps://contoso.sharepoint.com/a%7cb.docx",
             "ms-word:ofe|u|file:///C:/a.docx",
             "ms-word:ofe|u|https:\\\\203.0.113.5\\s\\a.docx",
             "ms-word:|u|https://contoso.sharepoint.com/a.docx",

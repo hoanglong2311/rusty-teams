@@ -43,6 +43,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <string>TeamsMe uses your camera for video calls.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>TeamsMe shares your screen in meetings.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>TeamsMe shares your computer sound in meetings when you turn that on.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>TeamsMe's sign-in browser uses Bluetooth to reach your phone when you sign in with a passkey.</string>
 </dict>
