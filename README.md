@@ -1,49 +1,66 @@
 <div align="center">
 
-<img src="crates/app/assets/icon/teams-fast-256.png" alt="Rusty Teams logo" width="112">
+<img src="crates/app/assets/icon/teams-fast-256.png" alt="TeamsMe logo" width="112">
 
-# Rusty Teams
+# TeamsMe
 
-**A native Microsoft Teams client, written in Rust. Runs on Windows, Linux and macOS. Just sign in.**
+**A native Microsoft Teams client, written in Rust — community fork of [Rusty Teams](https://github.com/danieldaeschle/rusty-teams). Runs on macOS, Linux and Windows. Just sign in.**
 
+[![Upstream: Rusty Teams](https://img.shields.io/badge/upstream-danieldaeschle%2Frusty--teams-6f42c1?logo=github)](https://github.com/danieldaeschle/rusty-teams)
 [![Rust](https://img.shields.io/badge/Rust-2024-dea584?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GPUI](https://img.shields.io/badge/UI-GPUI-c4642d)](https://www.gpui.rs/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-3b3b3b)](#platforms)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-3b3b3b)](#platforms)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea043)](LICENSE)
 [![Discord](https://img.shields.io/badge/chat-Discord-5865f2?logo=discord&logoColor=white)](https://discord.gg/SPQQp3DCH)
 
-[Install](#install) · [Features](#features) · [How it works](#how-it-works) · [Roadmap](ROADMAP.md) · [Discord](https://discord.gg/SPQQp3DCH)
+[Install](#install) · [What's extra in TeamsMe](#whats-extra-in-teamsme) · [Features](#features) · [How it works](#how-it-works) · [Roadmap](ROADMAP.md) · [Upstream](https://github.com/danieldaeschle/rusty-teams)
 
-<a href="https://youtu.be/TbThfI_MqEI"><img src="site/assets/img/promo-youtube.jpg" alt="Rusty Teams product tour on YouTube" width="800"></a>
+<a href="https://youtu.be/TbThfI_MqEI"><img src="site/assets/img/promo-youtube.jpg" alt="Rusty Teams (upstream) product tour on YouTube" width="800"></a>
 
 </div>
 
 > [!NOTE]
-> Unofficial, not affiliated with Microsoft. It uses the same web APIs as the Teams web app, which can change at any time.
+> **TeamsMe** ([`hoanglong2311/rusty-teams`](https://github.com/hoanglong2311/rusty-teams)) is an active community fork of **[Rusty Teams](https://github.com/danieldaeschle/rusty-teams)** by [Daniel Däschle](https://github.com/danieldaeschle) and contributors. Unofficial, not affiliated with Microsoft. It uses the same web APIs as the Teams web app, which can change at any time.
 
 ## Install
 
-```sh
-# Linux and macOS (recommended)
-curl -fsSL https://rusty-teams.app/install.sh | sh
+### TeamsMe (macOS Apple Silicon — this fork)
 
-# macOS (Apple Silicon) with Homebrew, this fork's builds (recommended for this fork)
+```sh
+# Recommended: install TeamsMe via Homebrew tap
 brew install --cask hoanglong2311/tap/rusty-teams
 
-# Or tap directly from this fork repo
-brew tap hoanglong2311/rusty-teams https://github.com/hoanglong2311/rusty-teams
-brew install --cask hoanglong2311/rusty-teams/rusty-teams
+# Upgrade later
+brew upgrade --cask rusty-teams
+```
 
-# Nightly build of main
+Or download `rusty-teams-<version>-macos-arm64.zip` (containing `TeamsMe.app`) directly from [TeamsMe Releases](https://github.com/hoanglong2311/rusty-teams/releases). Once installed, TeamsMe also supports direct in-app updates via the version pill in the title bar or **Settings > About > Check now**.
+
+> [!NOTE]
+> The macOS app is not notarized yet (upstream [#876](https://github.com/danieldaeschle/rusty-teams/issues/876)). The Homebrew cask clears `com.apple.quarantine` after install, so the first start is not blocked. For a manual zip download, run `xattr -dr com.apple.quarantine "/Applications/TeamsMe.app"` or allow it under System Settings > Privacy & Security > Open Anyway.
+
+### Upstream Rusty Teams (Linux, Windows & nightlies)
+
+```sh
+# Linux and macOS (upstream stable)
+curl -fsSL https://rusty-teams.app/install.sh | sh
+
+# Nightly build of upstream main
 curl -fsSL https://rusty-teams.app/install.sh | sh -s -- --nightly
 ```
 
-macOS builds of this fork are on the fork's [Releases](https://github.com/hoanglong2311/rusty-teams/releases). The `install.sh` script, Linux and Windows builds come from upstream. On Windows, run the installer from upstream [Releases](https://github.com/danieldaeschle/rusty-teams/releases). Then sign in with your work account: nothing to register, so it works in company tenants too.
+Linux and Windows builds, plus `install.sh`, come from upstream [danieldaeschle/rusty-teams Releases](https://github.com/danieldaeschle/rusty-teams/releases). Then sign in with your work account: nothing to register, so it works in company tenants too. A nightly updates to newer nightlies and then to the next release.
 
-> [!NOTE]
-> The macOS app is not notarized yet ([#876](https://github.com/danieldaeschle/rusty-teams/issues/876)). The Homebrew cask clears `com.apple.quarantine` after install, so the first start is not blocked. For a manual zip download, run `xattr -dr com.apple.quarantine "/Applications/Rusty Teams.app"` or allow it under System Settings > Privacy & Security > Open Anyway.
+## What's extra in TeamsMe
 
-A nightly updates to newer nightlies and then to the next release. Homebrew installs update with `brew upgrade --cask rusty-teams`.
+On top of upstream [Rusty Teams](https://github.com/danieldaeschle/rusty-teams), TeamsMe focuses on macOS polish and daily team workflows:
+
+- **Vietnamese experience**: Full Vietnamese UI (`Tiếng Việt`) and **Vietnamese Lunar Calendar (UTC+7)** with holiday highlights across Month, Mini month, DatePicker, Day, and Week views.
+- **Organization Office view**: Browse a colleague's manager, direct reports, and sub-teams directly from their profile card.
+- **Personalization**: **Custom Image Theme Studio** (background image, blur, panel opacity, dim, accent swatches), **Custom App Icon** picker, and **Frost Navy Xmas** theme toggle.
+- **macOS in-app updater**: Compact green/yellow/blue version pill in the title bar with direct `.app` self-update, SHA-256 verification, and non-API rate-limit fallback.
+- **Smarter `@mentions` & Adaptive Cards**: Human group chat members rank ahead of installed bots, out-of-chat directory suggestions are clearly marked, and Workflows/Adaptive Cards render mentions, nested Markdown links, bold formatting, and images cleanly.
+- **macOS desktop polish**: Native `Cmd` shortcut hints, screen share with computer audio, Touch Bar KVO crash protection, and smooth swipe-right-to-dismiss notification toasts.
 
 ## Features
 
@@ -120,7 +137,7 @@ After each call, a pseudonymized call report is saved to the app data folder `ca
 | Download | `.exe` | `.tar.gz`, AppImage, deb, rpm, Arch package, Flatpak | `.app` |
 | Sign-in | Embedded WebView2 | Your browser, headless | Your browser, headless |
 | Tray | Yes | StatusNotifierItem | Menu bar |
-| Updates | Download in the background, restart when idle | Asks, when installed under `~/.local`. Flatpak does not check | Opens the release page |
+| Updates | Download in the background, restart when idle | Asks, when installed under `~/.local`. Flatpak does not check | In-app updater (title-bar pill / Settings > About) or Homebrew |
 
 <details>
 <summary><b>Sign-in on Linux and macOS</b></summary>
@@ -129,8 +146,8 @@ After each call, a pseudonymized call report is saved to the app data folder `ca
 - Settings > General > Teams session browser picks another one.
 - The browser runs headless with its own profile and only shows a window when Teams asks you to sign in.
 - `--endpoint` connects to a Chrome you started yourself.
-- On macOS, if clicking Chrome in the Dock opens no window after Rusty Teams starts, quit both apps and run `open --env TEAMS_CHROME_FIRST=1 -a "Rusty Teams"`. For that run, Rusty Teams starts Google Chrome hidden before its own headless Chrome if Chrome is closed. This can restore personal tabs. The two profiles stay separate.
-- On macOS, Rusty Teams starts Firefox, Zen, LibreWolf or Floorp in the background first when that app is closed, so the Dock icon still opens your own browser. This can restore personal tabs. The two profiles stay separate.
+- On macOS, if clicking Chrome in the Dock opens no window after TeamsMe starts, quit both apps and run `open --env TEAMS_CHROME_FIRST=1 -a "TeamsMe"`. For that run, TeamsMe starts Google Chrome hidden before its own headless Chrome if Chrome is closed. This can restore personal tabs. The two profiles stay separate.
+- On macOS, TeamsMe starts Firefox, Zen, LibreWolf or Floorp in the background first when that app is closed, so the Dock icon still opens your own browser. This can restore personal tabs. The two profiles stay separate.
 
 </details>
 
@@ -159,12 +176,12 @@ Release builds include an OAuth client. To use your own, paste its client ID and
 
 ## How it works
 
-Rusty Teams signs you in through a hidden Teams web page and borrows that page's tokens for its API calls.
+TeamsMe (built on the [Rusty Teams](https://github.com/danieldaeschle/rusty-teams) architecture) signs you in through a hidden Teams web page and borrows that page's tokens for its API calls.
 
 It never sees your password: the Microsoft session stays in the sign-in browser profile, and Google Calendar refresh tokens go to the OS keyring. The app starts from a local cache, then syncs live over the Teams realtime socket.
 
 ```text
-┌─ Rusty Teams (Rust) ─────────────────────────────────────────────┐
+┌─ TeamsMe / Rusty Teams (Rust) ───────────────────────────────────┐
 │                                                                  │
 │  app        window: sidebar, conversation, composer, calls       │
 │  app-state  session that the window reads and writes             │
@@ -298,7 +315,7 @@ Building a macOS `.app` requires the Xcode Command Line Tools and [rustup](https
 
 Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.md) maps each area to its files.
 
-### Maintainers
+### Upstream Maintainers (`danieldaeschle/rusty-teams`)
 
 <a href="https://github.com/danieldaeschle">
   <picture>
@@ -312,7 +329,7 @@ Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.
   </picture>
 </a>
 
-### Fork Maintainers (`hoanglong2311/rusty-teams`)
+### TeamsMe Fork Maintainers (`hoanglong2311/rusty-teams`)
 
 <div align="center">
   <img src="site/assets/img/fork-maintainers.jpg" alt="Fork maintainers team" width="640">
