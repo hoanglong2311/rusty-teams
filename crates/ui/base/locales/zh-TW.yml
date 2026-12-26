@@ -507,6 +507,7 @@ app_menu:
   zoom_in: 放大
   zoom_out: 縮小
   full_screen: 進入全螢幕
+  exit_full_screen: 離開全螢幕
   close: 關閉
   bring_all_to_front: 將此程式所有視窗移至最前
   help: "%{app} 說明"
@@ -1877,6 +1878,7 @@ composer:
     add_someone: "將某人新增至聊天"
     channel: "頻道"
     everyone: "通知聊天中的所有人"
+    not_in_chat: "不在此聊天中"
     suggestions: "建議"
     tag: "標籤"
     team: "團隊"

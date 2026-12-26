@@ -194,6 +194,7 @@ mod tests {
             timer: ToastTimer::new(std::time::Instant::now(), false),
             reply: ReplyState::Closed,
             reply_text: String::new(),
+            answering: None,
             hovered: false,
             time: String::new(),
             queued: false,

@@ -507,6 +507,7 @@ app_menu:
   zoom_in: Збільшити
   zoom_out: Зменшити
   full_screen: Увімкнути повноекранний режим
+  exit_full_screen: Вимкнути повноекранний режим
   close: Закрити
   bring_all_to_front: Перемістити все на передній план
   help: "Довідка %{app}"
@@ -1877,6 +1878,7 @@ composer:
     add_someone: "Додати когось до чату"
     channel: "Канал"
     everyone: "Сповістити всіх у чаті"
+    not_in_chat: "Не в цьому чаті"
     suggestions: "Пропозиції"
     tag: "Тег"
     team: "Команда"

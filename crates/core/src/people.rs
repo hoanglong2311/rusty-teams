@@ -6,7 +6,7 @@ use chatsvc::{ChatApp, bot_guid};
 use graph::{MentionTarget, Tag, User};
 use store::is_bot_id;
 
-use crate::engine::{Conversation, META_USER_ID, SyncEngine};
+use crate::engine::{Conversation, MEETING_CHAT_KIND, META_USER_ID, SyncEngine};
 use crate::error::{Error, Result};
 use crate::mentions::MentionInput;
 use crate::receipts::locked;
@@ -46,6 +46,8 @@ fn missing_graph_scope(error: &Error) -> bool {
 pub enum PersonSource {
     Member,
     Directory,
+    /// A directory hit for a chat whose members are known and do not include them.
+    NotInChat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +88,11 @@ pub enum MentionCandidate {
 }
 
 impl MentionCandidate {
+    /// A mention would reach no one: they are not in the chat.
+    pub fn is_not_in_chat(&self) -> bool {
+        matches!(self, MentionCandidate::Person(person) if person.source == PersonSource::NotInChat)
+    }
+
     /// Whether the name or address holds what was typed after the `@`.
     pub fn matches(&self, query: &str) -> bool {
         match_tier(self, &normalized(query)).is_some_and(|tier| tier < DIRECTORY_MATCH_TIER)
@@ -229,6 +236,7 @@ impl<R: Remote> SyncEngine<R> {
 
     /// Channel mentions are scoped to that channel's roster and team tags. Only chats
     /// admit people from the directory without first confirming membership.
+    /// In a chat with known members a directory hit is marked `NotInChat`.
     pub async fn mention_candidates(
         &self,
         conversation_id: &str,
@@ -249,107 +257,118 @@ impl<R: Remote> SyncEngine<R> {
             .is_some_and(|chat| chat.kind.eq_ignore_ascii_case(ONE_ON_ONE_CHAT_KIND));
 
         let apps = self.mentionable_apps(conversation_id).await;
-        let everyone = ranked(self.everyone_entry(conversation_id)?.into_iter(), &query);
+        let everyone = self.everyone_entry(conversation_id)?;
         let mut local_seen: HashSet<String> = HashSet::from([my_user_id.clone()]);
-        let mut member_ids: HashSet<String> = HashSet::new();
+        let mut local_member_names: HashMap<String, String> = HashMap::new();
+        let mut bot_member_ids: HashSet<String> = HashSet::new();
+        let mut local_candidates = Vec::new();
         // A bot member, such as the partner of a 1:1 bot chat, is mentioned only as a bot. Its app
         // lists it when known; otherwise it is offered by its member name and sent without an app id.
-        let people: Vec<MentionCandidate> = self
-            .local_people(conversation_id)?
-            .into_iter()
-            .filter(|person| local_seen.insert(person.user_id.clone()))
-            .filter_map(|person| {
-                if !is_bot_id(&person.user_id) {
-                    member_ids.insert(person.user_id.clone());
-                    return Some(MentionCandidate::Person(person));
-                }
-                (!apps.iter().any(|app| app.has_bot(&person.user_id))).then(|| {
-                    MentionCandidate::Bot {
+        for person in self.local_people(conversation_id)? {
+            if !local_seen.insert(person.user_id.clone()) {
+                continue;
+            }
+            if !is_bot_id(&person.user_id) {
+                local_member_names.insert(person.user_id.clone(), person.display_name.clone());
+                local_candidates.push(MentionCandidate::Person(person));
+            } else {
+                bot_member_ids.insert(person.user_id.clone());
+                if !apps.iter().any(|app| app.has_bot(&person.user_id)) {
+                    local_candidates.push(MentionCandidate::Bot {
                         bot_id: bot_guid(&person.user_id).to_owned(),
                         app_id: String::new(),
                         name: person.display_name,
                         description: None,
                         icon_url: None,
-                    }
-                })
-            })
-            .collect();
-        let mut candidates = ranked(apps.iter().filter_map(bot_candidate).chain(people), &query);
-        // Below the members, like Teams, and never cut off by a long member list.
-        candidates.truncate(limit.saturating_sub(everyone.len()));
-        candidates.extend(everyone);
-        // Only people already in `candidates` (plus ourselves) count as shown; a member whose
-        // local display name missed a UPN/alias query can still be matched via directory search.
-        let mut shown: HashSet<String> = HashSet::from([my_user_id]);
+                    });
+                }
+            }
+        }
+        let mut candidates = ranked(
+            apps.iter()
+                .filter_map(bot_candidate)
+                .chain(local_candidates),
+            &query,
+        );
+        // Only exclude self, bots, and members already matched locally so unmatched chat members
+        // can still be found by alias, email, or userPrincipalName through directory search.
+        let mut seen: HashSet<String> = HashSet::from([my_user_id.clone()]);
+        seen.extend(bot_member_ids);
         for candidate in &candidates {
             if let MentionCandidate::Person(person) = candidate {
-                shown.insert(person.user_id.clone());
+                seen.insert(person.user_id.clone());
             }
         }
-        let local_people = candidates
-            .iter()
-            .filter(|candidate| matches!(candidate, MentionCandidate::Person(_)))
-            .count();
+        // Everyone keeps the last row, never cut off by a long member list.
+        let people_limit = limit.saturating_sub(usize::from(everyone.is_some()));
+        // Every directory hit goes after these rows. Rows already full of members and apps leave
+        // none of them room, so looking them up would cost a request on every keystroke for nothing.
+        let one_on_one_full = is_one_on_one
+            && candidates
+                .iter()
+                .filter(|candidate| matches!(candidate, MentionCandidate::Person(_)))
+                .count()
+                >= local_member_names.len();
         if query.chars().count() >= DIRECTORY_MIN_QUERY_CHARS
-            && local_people < limit
-            && (!is_one_on_one || local_people < member_ids.len())
+            && candidates.len() < people_limit
+            && !one_on_one_full
             && let Ok(users) = self.search_people(&query).await
         {
-            let mut matched_members = Vec::new();
-            let mut other_directory = Vec::new();
-            for user in users {
-                let is_member = member_ids.contains(&user.id);
+            // A list without me is only the people added since, not the whole chat.
+            let members_known = !crate::native::roster_is_outdated(conversation_id)
+                && self.store.chat(conversation_id)?.is_some_and(|chat| {
+                    chat.members
+                        .iter()
+                        .any(|member| member.user_id.as_deref() == Some(my_user_id.as_str()))
+                });
+            // A member without a known name is on the roster only.
+            let roster: HashSet<String> = crate::native::roster_user_ids(conversation_id)
+                .into_iter()
+                .collect();
+            let is_member = |user_id: &str| {
+                local_member_names.contains_key(user_id)
+                    || (members_known && roster.contains(user_id))
+            };
+            let directory = users
+                .into_iter()
                 // 1:1 private chats only mention their own members (matching Teams),
                 // using directory search solely to resolve UPN/alias queries for those members.
-                if is_one_on_one && !is_member {
-                    continue;
-                }
-                // A typed address names one account; that hit stays whatever it lacks.
-                if !is_member && !query.contains('@') && !has_mail_address(&user) {
-                    continue;
-                }
-                if !shown.insert(user.id.clone()) {
-                    continue;
-                }
-                let mut person = directory_person(user);
-                if is_member {
-                    person.source = PersonSource::Member;
-                    let candidate = MentionCandidate::Person(person);
-                    if let Some(tier) = match_tier(&candidate, &query) {
-                        matched_members.push((tier, candidate));
-                    } else if is_one_on_one {
-                        matched_members.push((DIRECTORY_MATCH_TIER, candidate));
+                .filter(|user| !is_one_on_one || is_member(&user.id))
+                // A typed address names one account, and chat members stay even without mail.
+                .filter(|user| query.contains('@') || has_mail_address(user) || is_member(&user.id))
+                .filter(|user| seen.insert(user.id.clone()))
+                .map(|mut user| {
+                    if user
+                        .display_name
+                        .as_deref()
+                        .is_none_or(|name| name.trim().is_empty())
+                        && let Some(local_name) = local_member_names
+                            .get(&user.id)
+                            .filter(|name| !name.trim().is_empty())
+                    {
+                        user.display_name = Some(local_name.clone());
                     }
-                } else {
-                    other_directory.push(MentionCandidate::Person(person));
+                    let mut person = directory_person(user);
+                    if members_known && !is_member(&person.user_id) {
+                        person.source = PersonSource::NotInChat;
+                    }
+                    MentionCandidate::Person(person)
+                });
+            let (mut member_hits, other_hits): (Vec<_>, Vec<_>) = ranked(directory, &query)
+                .into_iter()
+                .partition(|candidate| {
+                    matches!(candidate, MentionCandidate::Person(person) if is_member(&person.user_id))
+                });
+            for candidate in &mut member_hits {
+                if let MentionCandidate::Person(person) = candidate {
+                    person.source = PersonSource::Member;
                 }
             }
-            if !matched_members.is_empty() {
-                matched_members.sort_by_key(|(tier, _)| *tier);
-                let everyone_pos = candidates
-                    .iter()
-                    .position(|candidate| matches!(candidate, MentionCandidate::Everyone { .. }))
-                    .unwrap_or(candidates.len());
-                let everyone_count = candidates
-                    .iter()
-                    .filter(|candidate| matches!(candidate, MentionCandidate::Everyone { .. }))
-                    .count();
-                let room_before_everyone = limit
-                    .saturating_sub(everyone_count)
-                    .saturating_sub(everyone_pos);
-                candidates.splice(
-                    everyone_pos..everyone_pos,
-                    matched_members
-                        .into_iter()
-                        .take(room_before_everyone)
-                        .map(|(_, candidate)| candidate),
-                );
-            }
-            if !is_one_on_one {
-                candidates.extend(ranked(other_directory.into_iter(), &query));
-            }
+            candidates.extend(member_hits);
+            candidates.extend(other_hits);
         }
-        candidates.truncate(limit);
+        candidates.truncate(people_limit);
+        candidates.extend(everyone);
         Ok(candidates)
     }
 
@@ -656,11 +675,16 @@ impl<R: Remote> SyncEngine<R> {
             .collect())
     }
 
+    /// Teams offers Everyone in group and meeting chats whatever is typed.
     fn everyone_entry(&self, conversation_id: &str) -> Result<Option<MentionCandidate>> {
         Ok(self
             .store
             .chat(conversation_id)?
-            .filter(|chat| chat.kind.eq_ignore_ascii_case(GROUP_CHAT_KIND))
+            .filter(|chat| {
+                [GROUP_CHAT_KIND, MEETING_CHAT_KIND]
+                    .iter()
+                    .any(|kind| chat.kind.eq_ignore_ascii_case(kind))
+            })
             .map(|chat| MentionCandidate::Everyone { chat_id: chat.id }))
     }
 
@@ -882,7 +906,7 @@ fn match_tier(candidate: &MentionCandidate, query: &str) -> Option<u8> {
     match mail {
         Some(mail) if mail.starts_with(query) => Some(3),
         Some(mail) if mail.contains(query) => Some(4),
-        _ => (person.source == PersonSource::Directory).then_some(DIRECTORY_MATCH_TIER),
+        _ => (person.source != PersonSource::Member).then_some(DIRECTORY_MATCH_TIER),
     }
 }
 
@@ -1036,13 +1060,12 @@ mod tests {
     }
 
     #[test]
-    fn everyone_matches_its_name_like_any_candidate() {
-        let everyone = || MentionCandidate::Everyone {
+    fn everyone_matches_only_text_in_its_name() {
+        let everyone = MentionCandidate::Everyone {
             chat_id: "19:g".to_owned(),
         };
-        assert_eq!(ranked([everyone()].into_iter(), "ev").len(), 1);
-        assert_eq!(ranked([everyone()].into_iter(), "").len(), 1);
-        assert!(ranked([everyone()].into_iter(), "ada").is_empty());
+        assert!(everyone.matches("ev") && everyone.matches(""));
+        assert!(!everyone.matches("ada"));
     }
 
     #[test]

@@ -507,6 +507,7 @@ app_menu:
   zoom_in: Ingrandisci
   zoom_out: Riduci
   full_screen: Attiva modalità a tutto schermo
+  exit_full_screen: Disattiva modalità a tutto schermo
   close: Chiudi
   bring_all_to_front: Porta tutto in primo piano
   help: "Guida di %{app}"
@@ -1877,6 +1878,7 @@ composer:
     add_someone: Aggiungi qualcuno alla chat
     channel: Canale
     everyone: Notifica tutti nella chat
+    not_in_chat: Non in questa chat
     suggestions: Suggerimenti
     tag: Tag
     team: Team

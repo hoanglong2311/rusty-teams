@@ -507,6 +507,7 @@ app_menu:
   zoom_in: 放大
   zoom_out: 缩小
   full_screen: 进入全屏幕
+  exit_full_screen: 退出全屏幕
   close: 关闭
   bring_all_to_front: 前置全部窗口
   help: "%{app} 帮助"
@@ -1877,6 +1878,7 @@ composer:
     add_someone: "将某人添加到聊天"
     channel: "频道"
     everyone: "通知聊天中的所有人"
+    not_in_chat: "不在此聊天中"
     suggestions: "建议"
     tag: "标记"
     team: "团队"
