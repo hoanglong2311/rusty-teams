@@ -974,7 +974,7 @@ async fn a_bot_of_the_chat_is_offered_and_sent_as_a_bot_mention() {
     let all = engine.mention_candidates(CHAT, "", 10).await.unwrap();
     assert_eq!(
         candidate_names(&all),
-        ["My Ada Wiki", "Ada Example", "Everyone"]
+        ["Ada Example", "My Ada Wiki", "Everyone"]
     );
     let better_match_first = engine.mention_candidates(CHAT, "ada", 10).await.unwrap();
     assert_eq!(
@@ -983,7 +983,7 @@ async fn a_bot_of_the_chat_is_offered_and_sent_as_a_bot_mention() {
     );
     assert_eq!(*fake.app_calls.lock().unwrap(), 1);
 
-    let mention = all[0].to_mention();
+    let mention = all[1].to_mention();
     engine
         .send_message_with_mentions(CHAT, "@My Ada Wiki hello", None, &[mention])
         .await
@@ -1063,7 +1063,7 @@ async fn a_slow_or_failed_app_lookup_keeps_people_and_the_known_bots() {
 
     *fake.apps_fail.lock().unwrap() = false;
     tokio::time::advance(std::time::Duration::from_secs(31)).await;
-    let with_bot = ["Wiki", "Ada Example", "Everyone"];
+    let with_bot = ["Ada Example", "Wiki", "Everyone"];
     let found = engine.mention_candidates(CHAT, "", 10).await.unwrap();
     assert_eq!(candidate_names(&found), with_bot);
 
@@ -1375,6 +1375,62 @@ async fn chat_bots_appear_in_mention_candidates_and_can_be_mentioned() {
     assert_eq!(mentions.as_array().unwrap().len(), 1);
     assert_eq!(mentions[0]["mri"], "28:bot-helper");
     assert_eq!(mentions[0]["mentionType"], "bot");
+}
+#[tokio::test]
+async fn group_chat_mentions_list_human_members_before_bots() {
+    let fake = Arc::new(Fake::default());
+    *fake.apps.lock().unwrap() = (0..8)
+        .map(|i| chatsvc::ChatApp {
+            app_id: format!("app-bot-{i}"),
+            name: if i == 0 {
+                "Admin Bot".to_owned()
+            } else {
+                format!("Helper Bot {i}")
+            },
+            short_description: Some("Installed bot".to_owned()),
+            bot_ids: vec![format!("28:bot-{i}")],
+            small_image_url: None,
+            accent_color: None,
+            web_application_resource: None,
+            valid_domains: Vec::new(),
+        })
+        .collect();
+    let engine = chat_engine(&fake, small_pages()).await;
+    let mut chat = engine.store().chat(CHAT).unwrap().unwrap();
+    chat.members.insert(
+        0,
+        store::MemberRecord {
+            user_id: Some("28:bot-member-only".to_owned()),
+            display_name: "Inline Member Bot".to_owned(),
+        },
+    );
+    engine.store().upsert_chats(&[chat]).unwrap();
+
+    // Bare `@` with limit 8 must put human members ahead of installed apps and member bots.
+    let bare = engine.mention_candidates(CHAT, "", 8).await.unwrap();
+    assert_eq!(bare.len(), 8);
+    assert!(
+        matches!(&bare[0], MentionCandidate::Person(person) if person.display_name == "Ada Example"),
+        "expected human member first on bare @, got: {:?}",
+        candidate_names(&bare)
+    );
+    assert!(
+        matches!(bare.last(), Some(MentionCandidate::Everyone { .. })),
+        "expected Everyone last"
+    );
+    // Installed apps and member bots still follow human members when room remains.
+    assert!(matches!(&bare[1], MentionCandidate::Bot { name, .. } if name == "Admin Bot"));
+
+    // Equal prefix tier tie: human member "Ada Example" beats bot "Admin Bot".
+    let tie = engine.mention_candidates(CHAT, "ad", 8).await.unwrap();
+    assert_eq!(
+        candidate_names(&tie),
+        ["Ada Example", "Admin Bot", "Everyone"]
+    );
+
+    // Typed query matching a bot still surfaces the bot directly.
+    let bot_query = engine.mention_candidates(CHAT, "helper bot 5", 8).await.unwrap();
+    assert_eq!(candidate_names(&bot_query), ["Helper Bot 5", "Everyone"]);
 }
 #[tokio::test]
 async fn everyone_is_last_in_group_and_meeting_chats_whatever_is_typed() {
