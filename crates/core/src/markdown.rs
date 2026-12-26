@@ -15,10 +15,11 @@ static BOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*([^*\n]+)\*\*")
 
 static MENTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<at(?:\s+([^>]*))?>([^<>\n]{1,100})</at>").unwrap());
-/// A mention as the chat service rewrites it inside a card: a `<span>` with the Mention item type.
-static SPAN_MENTION: LazyLock<Regex> = LazyLock::new(|| {
+/// A mention as the service rewrites it inside a card: a `<span>` with the Mention item type, or the
+/// numbered `<at id="0">` of message bodies.
+static HTML_MENTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)<span\s([^<>]*\bitemtype\s*=\s*["']https?://schema\.skype\.com/Mention["'][^<>]*)>([^<>\n]+)</span>"#,
+        r#"(?i)<span\s([^<>]*\bitemtype\s*=\s*["']https?://schema\.skype\.com/Mention["'][^<>]*)>([^<>\n]+)</span>|<at\s([^<>]*)>([^<>\n]+)</at>"#,
     )
     .unwrap()
 });
@@ -173,23 +174,31 @@ fn extract_mention_id(attrs: Option<&str>) -> Option<&str> {
         .map(|m| m.as_str())
 }
 
-/// `text` with the chat service's `<span>` mentions as `<at>` tags, the form card authors write. A span holds
-/// HTML and an `<at>` plain text, so the name is unescaped; `<at>` names cannot hold angle brackets. A name too long for `MENTION` stays as text.
-fn span_mentions_to_at(text: &str) -> Cow<'_, str> {
-    SPAN_MENTION.replace_all(text, |mention: &Captures| {
-        let name = unescape(&mention[2]).replace(['<', '>'], "");
+/// `text` with the service's mentions as `<at>` tags, the form card authors write. The service's
+/// forms hold HTML and a bare `<at>` plain text, so the name is unescaped; `<at>` names cannot hold angle brackets. A name too long for `MENTION` stays as text.
+fn html_mentions_to_at(text: &str) -> Cow<'_, str> {
+    HTML_MENTION.replace_all(text, |mention: &Captures| {
+        let raw = mention.get(2).or_else(|| mention.get(4));
+        let name = unescape(raw.map_or("", |name| name.as_str())).replace(['<', '>'], "");
         if !(1..=MAX_MENTION_NAME).contains(&name.chars().count()) {
             return name;
         }
-        match SPAN_MENTION_ID.captures(&mention[1]) {
-            Some(id) => format!("<at id=\"{}\">{name}</at>", &id[1]),
+        let id = if let Some(attrs) = mention.get(1) {
+            SPAN_MENTION_ID
+                .captures(attrs.as_str())
+                .map(|caps| caps[1].to_owned())
+        } else {
+            extract_mention_id(mention.get(3).map(|m| m.as_str())).map(str::to_owned)
+        };
+        match id {
+            Some(id) => format!("<at id=\"{id}\">{name}</at>"),
             None => format!("<at>{name}</at>"),
         }
     })
 }
 
 pub(crate) fn split_mentions(text: &str) -> Vec<Span> {
-    let text = &*span_mentions_to_at(text);
+    let text = &*html_mentions_to_at(text);
     let mut spans = Vec::new();
     let mut position = 0;
     for mention in MENTION.captures_iter(text) {
@@ -213,7 +222,7 @@ fn inline_html(text: &str, dialect: Dialect) -> String {
     if dialect == Dialect::Message {
         return inline_markdown(text, dialect);
     }
-    let text = &*span_mentions_to_at(text);
+    let text = &*html_mentions_to_at(text);
     let mut html = String::new();
     let mut position = 0;
     for mention in MENTION.captures_iter(text) {
