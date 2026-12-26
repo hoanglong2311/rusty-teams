@@ -229,6 +229,7 @@ pub struct Composer {
     app: Entity<AppState>,
     input: Entity<TextareaState>,
     conversation_id: Option<String>,
+    /// Root post of the channel thread the box writes in: each thread keeps its own draft.
     draft_thread: Option<String>,
     inline: bool,
     reply: Option<ReplyPreview>,
@@ -279,6 +280,7 @@ pub struct Composer {
     schedule: Option<schedule::SchedulePopover>,
     scheduling: Option<String>,
     scheduling_for: Option<String>,
+    scheduling_thread: Option<String>,
     /// With the pictures in it and the places of those still loading.
     draft_before_edit: Option<(Outgoing, Vec<u64>, HashMap<u64, usize>)>,
     pending_anchors: HashMap<u64, usize>,
@@ -433,6 +435,7 @@ impl Composer {
             schedule: None,
             scheduling: None,
             scheduling_for: None,
+            scheduling_thread: None,
             draft_before_edit: None,
             pending_anchors: HashMap::new(),
             link: ComposeLink::default(),
@@ -1195,11 +1198,6 @@ impl Composer {
         self
     }
 
-    pub fn with_draft_thread(mut self, root: Option<String>) -> Self {
-        self.draft_thread = root;
-        self
-    }
-
     pub fn set_placeholder(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = text.to_owned();
         self.input
@@ -1212,8 +1210,26 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.set_conversation_thread(conversation_id, None, window, cx);
+    }
+
+    /// Whether the box writes in this conversation and, for a channel, in this thread.
+    pub fn is_in(&self, conversation_id: &str, thread_root: Option<&str>) -> bool {
+        self.conversation_id.as_deref() == Some(conversation_id)
+            && self.draft_thread.as_deref() == thread_root
+    }
+
+    /// Moves the box to a conversation, or to one thread of a channel. The text typed so far
+    /// stays behind as the draft of the place it was written in.
+    pub fn set_conversation_thread(
+        &mut self,
+        conversation_id: &str,
+        thread_root: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.set_placeholder(&tr("composer.placeholder"), window, cx);
-        if self.conversation_id.as_deref() != Some(conversation_id) {
+        if !self.is_in(conversation_id, thread_root) {
             self.save_draft_now(cx);
             self.preserve_stored_draft = None;
             self.draft_save = None;
@@ -1221,6 +1237,7 @@ impl Composer {
             self.draft_before_edit = None;
             let carry = self.carry_images_into.take().as_deref() == Some(conversation_id);
             self.conversation_id = Some(conversation_id.to_owned());
+            self.draft_thread = thread_root.map(str::to_owned);
             self.close_rewrite();
             self.close_attach_menu(window, cx);
             self.cancel_uploads();
@@ -1480,7 +1497,10 @@ impl Composer {
     }
 
     pub fn submit_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.scheduling.is_some() && self.scheduling_for == self.conversation_id {
+        if self.scheduling.is_some()
+            && self.scheduling_for == self.conversation_id
+            && self.scheduling_thread == self.draft_thread
+        {
             return;
         }
         if self.files_refused(cx) && self.drop_refused_files(cx) {

@@ -536,6 +536,49 @@ impl ConversationView {
         current.mode = ViewMode::Thread(root_id);
         current.pending_reply_jump = None;
         self.reply_root = None;
+        self.move_composer_soon(cx);
+    }
+
+    /// Takes the composer to the thread or feed on screen, so text typed for one place is never
+    /// sent to another. Each place gets its own draft back.
+    fn move_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft_active {
+            return;
+        }
+        let Some(conversation_id) = self.conversation_id() else {
+            return;
+        };
+        let root = self.typing_root();
+        if self
+            .composer
+            .read(cx)
+            .is_in(&conversation_id, root.as_deref())
+        {
+            return;
+        }
+        // The subject belongs to the draft being left, so it is saved before the card closes.
+        self.composer.update(cx, |composer, cx| {
+            composer.leave_conversation(&conversation_id, root.as_deref(), cx)
+        });
+        self.close_new_post(cx);
+        self.restore_subject(None, window, cx);
+        self.composer.update(cx, |composer, cx| {
+            composer.set_conversation_thread(&conversation_id, root.as_deref(), window, cx)
+        });
+    }
+
+    /// `move_composer` for callers without a window, such as a jump from a notification. It
+    /// runs before the next input event.
+    fn move_composer_soon(&self, cx: &mut Context<Self>) {
+        let (view, window) = (cx.entity().downgrade(), self.window_handle);
+        cx.defer(move |cx| {
+            window
+                .update(cx, |_, window, cx| {
+                    view.update(cx, |this, cx| this.move_composer(window, cx))
+                        .ok();
+                })
+                .ok();
+        });
     }
 
     pub(super) fn enter_feed_mode(&mut self, cx: &App) -> bool {
@@ -576,6 +619,7 @@ impl ConversationView {
         self.stop_typing(cx);
         self.stop_reply_typing(cx);
         self.enter_thread_mode(root_id.clone(), cx);
+        self.move_composer(window, cx);
         self.reload_pending(cx);
         self.rebuild(true, cx);
         self.refresh_thread(root_id, cx);
@@ -613,6 +657,7 @@ impl ConversationView {
     pub(super) fn back_to_threads(&mut self, cx: &mut Context<Self>) {
         self.stop_typing(cx);
         let restored = self.enter_feed_mode(cx);
+        self.move_composer_soon(cx);
         self.reload_pending(cx);
         self.rebuild(!restored, cx);
     }

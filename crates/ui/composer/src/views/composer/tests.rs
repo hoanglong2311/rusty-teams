@@ -3878,6 +3878,31 @@ two https://c.d"
     }
 
     #[gpui_kit::test]
+    fn a_reply_scheduled_in_one_thread_leaves_the_drafts_of_the_others(cx: &mut TestAppContext) {
+        let (handle, composer) = demo_composer(cx);
+        cx.update_window(handle, |_, window, cx| {
+            composer.update(cx, |composer, cx| {
+                let store = composer.app.read(cx).store.clone();
+                composer.set_conversation("channel", window, cx);
+                composer.set_text("new post", window, cx);
+                composer.set_conversation_thread("channel", Some("a"), window, cx);
+                composer.set_text("same words", window, cx);
+                composer.scheduling = Some(composer.compose(cx).html());
+                composer.scheduling_for = Some("channel".into());
+                composer.scheduling_thread = Some("a".into());
+                composer.set_conversation_thread("channel", Some("b"), window, cx);
+                composer.set_text("same words", window, cx);
+
+                composer.finish_schedule("channel", None, window, cx);
+                assert_eq!(composer.current_draft(cx).text(), "same words");
+                assert!(store.draft("channel;messageid=a").unwrap().is_none());
+                assert_eq!(store.draft("channel").unwrap().unwrap().preview, "new post");
+            });
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn a_new_chat_that_lands_in_one_with_a_draft_keeps_that_draft(cx: &mut TestAppContext) {
         let (handle, composer) = demo_composer(cx);
         cx.update_window(handle, |_, window, cx| {
@@ -3978,7 +4003,7 @@ two https://c.d"
                 composer.toggle_announcement(window, cx);
                 let headline = composer.announcement.as_ref().unwrap().headline.clone();
                 headline.update(cx, |input, cx| input.set_value("Release 43", window, cx));
-                composer.leave_conversation("channel-b", cx);
+                composer.leave_conversation("channel-b", None, cx);
                 composer.set_post_layout(None, cx);
                 composer.set_conversation("channel-b", window, cx);
                 composer.set_conversation("channel-a", window, cx);

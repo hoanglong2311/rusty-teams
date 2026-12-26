@@ -103,6 +103,14 @@ impl DraftWrites {
     }
 }
 
+/// Where a draft is stored: a channel thread has its own, apart from the channel's new post.
+pub(super) fn stored_draft_key(conversation_id: &str, thread_root: Option<&str>) -> String {
+    match thread_root {
+        Some(root) => format!("{conversation_id};messageid={root}"),
+        None => conversation_id.to_owned(),
+    }
+}
+
 impl Composer {
     pub fn schedule_draft_save(&mut self, cx: &mut Context<Self>) {
         self.draft_save = Some(cx.spawn(async move |this, cx| {
@@ -152,10 +160,7 @@ impl Composer {
             .filter(|conversation_id| !conversation_id.is_empty())
             .filter(|_| self.editing.is_none() && !self.inline)
             .filter(|id| self.preserve_stored_draft.as_deref() != Some(*id))?;
-        Some(match &self.draft_thread {
-            Some(root) => format!("{id};messageid={root}"),
-            None => id.to_owned(),
-        })
+        Some(stored_draft_key(id, self.draft_thread.as_deref()))
     }
 
     fn storable_draft(&self, cx: &App) -> Option<Outgoing> {

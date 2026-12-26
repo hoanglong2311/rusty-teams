@@ -45,8 +45,12 @@ impl ConversationView {
         self.stop_typing(cx);
         self.stop_reply_typing(cx);
         let next_conversation_id = selection.conversation_id().to_owned();
+        let next_thread_root = self
+            .pinned_thread
+            .clone()
+            .filter(|_| matches!(selection, Selection::Channel(_)));
         self.composer.update(cx, |composer, cx| {
-            composer.leave_conversation(&next_conversation_id, cx)
+            composer.leave_conversation(&next_conversation_id, next_thread_root.as_deref(), cx)
         });
         self.close_new_post(cx);
         self.feed_stash = None;
@@ -137,13 +141,13 @@ impl ConversationView {
             self.app
                 .update(cx, |state, cx| state.refresh_pins(&conversation_id, cx));
         }
-        let conversation_id = self
-            .current
-            .as_ref()
-            .map(|current| current.selection.conversation_id().to_owned())
-            .unwrap_or_default();
         self.composer.update(cx, |composer, cx| {
-            composer.set_conversation(&conversation_id, window, cx);
+            composer.set_conversation_thread(
+                &next_conversation_id,
+                next_thread_root.as_deref(),
+                window,
+                cx,
+            );
         });
         self.sync_reply_composer(window, cx);
         self.close_inline_edit(cx);
