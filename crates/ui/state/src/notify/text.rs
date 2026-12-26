@@ -158,6 +158,7 @@ mod tests {
             timer: ToastTimer::new(Instant::now(), false),
             reply: ReplyState::Closed,
             reply_text: String::new(),
+            answering: None,
             hovered: false,
             time: "14:30".into(),
             queued: false,

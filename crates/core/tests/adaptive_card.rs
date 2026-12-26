@@ -682,6 +682,49 @@ fn proxied_and_ams_card_images_need_the_account() {
 }
 
 #[test]
+fn indexed_at_mentions_decode_html_entities_and_ignore_other_tags() {
+    let card = parse(json!({"body": [
+        {"type": "TextBlock", "text": "<at id=\"0\">Bob &amp; Co</at> and <at id=\"1\">Ada Sample</at>"},
+        {"type": "FactSet", "facts": [{"title": "Owner", "value": "<at id=\"0\">Bob &amp; Co</at>"}]},
+        {"type": "RichTextBlock", "inlines": [{"type": "TextRun", "text": "<at id=\"0\">Bob &amp; Co</at>"}]},
+        {"type": "TextBlock", "text": "<attachment>plain</at>"}
+    ]}));
+    let bob = Span::Mention {
+        name: "Bob & Co".into(),
+        id: Some("0".into()),
+    };
+    let CardElement::Text(text) = &card.items[0].element else {
+        panic!("text")
+    };
+    assert_eq!(
+        text.spans,
+        vec![
+            bob.clone(),
+            Span::Text(" and ".into()),
+            Span::Mention {
+                name: "Ada Sample".into(),
+                id: Some("1".into()),
+            },
+        ]
+    );
+    let CardElement::Facts(facts) = &card.items[1].element else {
+        panic!("facts")
+    };
+    assert_eq!(facts[0].value, vec![bob.clone()]);
+    let CardElement::Text(rich) = &card.items[2].element else {
+        panic!("rich")
+    };
+    assert_eq!(rich.spans, vec![bob]);
+    let CardElement::Text(other) = &card.items[3].element else {
+        panic!("other")
+    };
+    assert_eq!(
+        other.spans,
+        vec![Span::Text("<attachment>plain</at>".into())]
+    );
+}
+
+#[test]
 fn indexed_at_mentions_parse_in_text_fact_and_rich_text() {
     let card = parse(json!({"body": [
         {"type": "TextBlock", "text": "Kudos, <at id=\"0\">ada</at>!"},
