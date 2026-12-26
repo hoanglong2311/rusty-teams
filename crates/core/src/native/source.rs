@@ -412,6 +412,15 @@ pub fn remember_external(
         .collect()
 }
 
+/// Whether the kept roster of the chat is from before a change that could not be read yet.
+pub fn roster_is_outdated(chat_id: &str) -> bool {
+    ROSTERS
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .is_some_and(|(version, _)| version.is_empty())
+}
+
 /// Who is on the chat's roster as last read from the chat service; empty for a 1:1.
 pub fn roster_user_ids(chat_id: &str) -> Vec<String> {
     ROSTERS

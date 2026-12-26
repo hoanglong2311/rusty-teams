@@ -155,8 +155,12 @@ struct MentionPopup {
     candidates: Vec<MentionCandidate>,
     /// Offers "Add someone to the chat" as the row below the candidates.
     add_someone: bool,
-    /// `None` while nobody matches: Enter then sends the message, the arrow keys reach the row.
+    /// `None` while nobody matches: Enter then sends the message, unless a row was `displaced`.
     highlighted: Option<usize>,
+    /// The user moved the highlight, so an answer for the same text keeps it.
+    moved: bool,
+    /// A refresh removed the row the user highlighted; Enter neither picks another nor sends.
+    displaced: bool,
     scroll: ScrollHandle,
 }
 
@@ -1105,7 +1109,7 @@ impl Composer {
                 .is_some_and(|lookup| !lookup.is_ready())
     }
 
-    fn popup_takes_enter(&self) -> bool {
+    fn popup_row_is_highlighted(&self) -> bool {
         self.popup_is_open()
             && (self.slash_popup.is_some()
                 || self.emoji_popup.is_some()
@@ -1113,6 +1117,20 @@ impl Composer {
                     .popup
                     .as_ref()
                     .is_some_and(|popup| popup.highlighted.is_some()))
+    }
+
+    /// Whether Up moves in the open list. A mention list without a picked row closes: the key
+    /// belongs to the caret then, as in "@nobody".
+    fn popup_takes_up(&mut self, cx: &mut Context<Self>) -> bool {
+        let displaced = self.popup.as_ref().is_some_and(|popup| popup.displaced);
+        if displaced || self.popup_row_is_highlighted() {
+            return true;
+        }
+        if self.popup.is_some() {
+            self.close_mention_popup();
+            cx.notify();
+        }
+        false
     }
 
     /// Page Up, Page Down, Home and End scroll the messages only from the message
@@ -1155,6 +1173,8 @@ impl Composer {
                     .highlighted
                     .map_or(0, |row| row.saturating_add_signed(delta).min(last)),
             );
+            popup.moved = true;
+            popup.displaced = false;
             popup.scroll_to_highlighted();
             cx.notify();
         }
