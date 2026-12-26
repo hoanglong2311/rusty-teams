@@ -261,7 +261,8 @@ impl<R: Remote> SyncEngine<R> {
         let mut local_seen: HashSet<String> = HashSet::from([my_user_id.clone()]);
         let mut local_member_names: HashMap<String, String> = HashMap::new();
         let mut bot_member_ids: HashSet<String> = HashSet::new();
-        let mut local_candidates = Vec::new();
+        let mut local_people = Vec::new();
+        let mut member_bots = Vec::new();
         // A bot member, such as the partner of a 1:1 bot chat, is mentioned only as a bot. Its app
         // lists it when known; otherwise it is offered by its member name and sent without an app id.
         for person in self.local_people(conversation_id)? {
@@ -270,11 +271,11 @@ impl<R: Remote> SyncEngine<R> {
             }
             if !is_bot_id(&person.user_id) {
                 local_member_names.insert(person.user_id.clone(), person.display_name.clone());
-                local_candidates.push(MentionCandidate::Person(person));
+                local_people.push(MentionCandidate::Person(person));
             } else {
                 bot_member_ids.insert(person.user_id.clone());
                 if !apps.iter().any(|app| app.has_bot(&person.user_id)) {
-                    local_candidates.push(MentionCandidate::Bot {
+                    member_bots.push(MentionCandidate::Bot {
                         bot_id: bot_guid(&person.user_id).to_owned(),
                         app_id: String::new(),
                         name: person.display_name,
@@ -284,10 +285,13 @@ impl<R: Remote> SyncEngine<R> {
                 }
             }
         }
+        // Human members precede bots on bare `@` and equal match-tier ties, matching Teams
+        // and `channel_candidates`, so installed apps do not crowd out chat members.
         let mut candidates = ranked(
-            apps.iter()
-                .filter_map(bot_candidate)
-                .chain(local_candidates),
+            local_people
+                .into_iter()
+                .chain(apps.iter().filter_map(bot_candidate))
+                .chain(member_bots),
             &query,
         );
         // Only exclude self, bots, and members already matched locally so unmatched chat members
