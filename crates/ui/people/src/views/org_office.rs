@@ -27,12 +27,7 @@ const DIALOG_RADIUS: f32 = 10.;
 const BACKDROP_OPACITY: f32 = 0.55;
 const BUTTON_HEIGHT: f32 = 28.;
 const DESK_CELL: f32 = 112.;
-const DESK_CELL_HEIGHT: f32 = 104.;
-const DESK_WIDTH: f32 = 84.;
-const DESK_DEPTH: f32 = 28.;
-/// The person sits this far below the back edge of the desk, clear of the screen.
-const SEAT_TOP: f32 = 15.;
-const SCREEN_WIDTH: f32 = 34.;
+const DESK_CELL_HEIGHT: f32 = 96.;
 const HEAD_CELL: f32 = 200.;
 const HOVER_OPACITY: f32 = 0.06;
 const SELECTED_OPACITY: f32 = 0.22;
@@ -42,10 +37,9 @@ const DOOR_AVATAR: f32 = 28.;
 /// Frames to wait for the desks to be laid out before giving up on scrolling to one.
 const REVEAL_FRAMES: u8 = 10;
 /// Below this window height (a small window or a high zoom) the desks get the room of the
-/// margin and the legend, and the head's desk scrolls with them.
+/// margin, and the head's card scrolls with them.
 const SHORT_WINDOW: f32 = 440.;
 const SHORT_MARGIN: f32 = 8.;
-const COFFEE: u32 = 0x6b4226;
 const GONE_OPACITY: f32 = 0.5;
 const ENTER_TIME: Duration = Duration::from_millis(180);
 
@@ -62,22 +56,8 @@ pub enum OrgOfficeEvent {
     Close,
 }
 
-/// What lies on the desk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Sign {
-    Screen,
-    Cup,
-    Gone,
-    Nothing,
-}
-
-fn sign_of(kind: PresenceKind) -> Sign {
-    match kind {
-        PresenceKind::Available | PresenceKind::Busy | PresenceKind::DoNotDisturb => Sign::Screen,
-        PresenceKind::Away => Sign::Cup,
-        PresenceKind::Offline | PresenceKind::OutOfOffice => Sign::Gone,
-        PresenceKind::Unknown => Sign::Nothing,
-    }
+fn is_gone(kind: PresenceKind) -> bool {
+    matches!(kind, PresenceKind::Offline | PresenceKind::OutOfOffice)
 }
 
 pub struct OrgOfficeView {
@@ -368,7 +348,7 @@ impl OrgOfficeView {
         let state = self.app.read(cx);
         let directory = &state.directory;
         let presence = state.person_presence(&person.id);
-        let sign = sign_of(presence.kind());
+        let gone = is_gone(presence.kind());
         let size = if seat.is_some() {
             DESK_AVATAR
         } else {
@@ -393,21 +373,6 @@ impl OrgOfficeView {
             size,
             theme::popup(),
         );
-        let wood = theme::text().opacity(if sign == Sign::Screen { 0.16 } else { 0.08 });
-        let on_desk = match sign {
-            Sign::Screen => Some(
-                div()
-                    .absolute()
-                    .top(px(5.))
-                    .left(px((DESK_WIDTH - SCREEN_WIDTH) / 2.))
-                    .w(px(SCREEN_WIDTH))
-                    .h(px(5.))
-                    .rounded(px(2.))
-                    .bg(theme::accent_text()),
-            ),
-            Sign::Cup => Some(cup().absolute().top(px(6.)).right(px(5.))),
-            Sign::Gone | Sign::Nothing => None,
-        };
         let head_title = person.job_title.clone().filter(|_| seat.is_none());
         let target = person.id.clone();
         let tag = seat.map_or_else(|| HEAD_TAG.to_owned(), desk_tag);
@@ -420,7 +385,7 @@ impl OrgOfficeView {
             .when(seat.is_some(), |desk| desk.min_h(px(DESK_CELL_HEIGHT)))
             .px(px(4.))
             .py(px(8.))
-            .gap(px(4.))
+            .gap(px(6.))
             .items_center()
             .rounded(px(8.))
             .cursor_pointer()
@@ -430,31 +395,9 @@ impl OrgOfficeView {
             })
             .child(
                 div()
-                    .relative()
                     .flex_none()
-                    .w(px(DESK_WIDTH))
-                    .h(px(size + SEAT_TOP))
-                    .when(sign == Sign::Gone && !selected, |seat| {
-                        seat.opacity(GONE_OPACITY)
-                    })
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .w_full()
-                            .h(px(DESK_DEPTH))
-                            .rounded(px(6.))
-                            .bg(wood),
-                    )
-                    .children(on_desk)
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(SEAT_TOP))
-                            .left(px((DESK_WIDTH - size) / 2.))
-                            .child(avatar),
-                    ),
+                    .when(gone && !selected, |seat| seat.opacity(GONE_OPACITY))
+                    .child(avatar),
             )
             .child(
                 div()
@@ -623,10 +566,7 @@ impl Render for OrgOfficeView {
                     .occlude()
                     .on_key_down(cx.listener(Self::on_key_down))
                     .child(header)
-                    .child(body)
-                    .when(!short, |dialog| {
-                        dialog.child(muted(tr("org_office.legend")).flex_none())
-                    }),
+                    .child(body),
             )
     }
 }
@@ -636,16 +576,6 @@ fn name_of(person: &OrgPerson) -> String {
         .display_name
         .clone()
         .unwrap_or_else(|| tr("profile_card.unknown_person"))
-}
-
-/// A coffee cup seen from above.
-fn cup() -> Div {
-    div()
-        .size(px(14.))
-        .p(px(3.))
-        .rounded_full()
-        .bg(theme::text_muted())
-        .child(div().size_full().rounded_full().bg(rgb(COFFEE)))
 }
 
 fn muted(text: String) -> Div {
@@ -677,14 +607,16 @@ fn button(id: &'static str, label: Option<String>, glyph: Option<IconName>) -> S
 
 #[cfg(test)]
 mod tests {
-    use super::{Sign, sign_of};
+    use super::is_gone;
     use crate::data::PresenceKind;
 
     #[test]
-    fn the_desk_shows_who_is_there() {
-        assert_eq!(sign_of(PresenceKind::DoNotDisturb), Sign::Screen);
-        assert_eq!(sign_of(PresenceKind::Away), Sign::Cup);
-        assert_eq!(sign_of(PresenceKind::OutOfOffice), Sign::Gone);
-        assert_eq!(sign_of(PresenceKind::Unknown), Sign::Nothing);
+    fn offline_presences_are_faded() {
+        assert!(!is_gone(PresenceKind::Available));
+        assert!(!is_gone(PresenceKind::DoNotDisturb));
+        assert!(!is_gone(PresenceKind::Away));
+        assert!(is_gone(PresenceKind::Offline));
+        assert!(is_gone(PresenceKind::OutOfOffice));
+        assert!(!is_gone(PresenceKind::Unknown));
     }
 }
