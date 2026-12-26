@@ -302,13 +302,18 @@ impl<R: Remote> SyncEngine<R> {
         // Below the members, like Teams, and never cut off by a long member list.
         let people_limit = limit.saturating_sub(everyone.len());
         candidates.truncate(people_limit);
-        let local_people = candidates
-            .iter()
-            .filter(|candidate| matches!(candidate, MentionCandidate::Person(_)))
-            .count();
+        // Every directory hit goes after these rows: a member hit before Everyone, any other after
+        // it. Rows already full of members and apps leave none of them room, so looking them up
+        // would cost a request on every keystroke for nothing.
+        let one_on_one_full = is_one_on_one
+            && candidates
+                .iter()
+                .filter(|candidate| matches!(candidate, MentionCandidate::Person(_)))
+                .count()
+                >= local_member_names.len();
         if query.chars().count() >= DIRECTORY_MIN_QUERY_CHARS
-            && local_people < people_limit
-            && (!is_one_on_one || local_people < local_member_names.len())
+            && candidates.len() < people_limit
+            && !one_on_one_full
             && let Ok(users) = self.search_people(&query).await
         {
             // A list without me is only the people added since, not the whole chat.
