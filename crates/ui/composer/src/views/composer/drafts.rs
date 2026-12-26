@@ -127,6 +127,8 @@ impl Composer {
             let Ok(Some((write, content, store, landed, sequence))) =
                 this.update(cx, |composer, cx| {
                     let PendingWrite { write, content } = composer.pending_draft_write(cx)?;
+                    // Unknown until the write lands: a later edit may drop this task before.
+                    composer.stored_content = None;
                     Some((
                         write,
                         content,
@@ -151,6 +153,7 @@ impl Composer {
             this.update(cx, |composer, cx| {
                 if composer.draft_writes.issued == sequence {
                     composer.stored_content = saved.then_some(content);
+                    composer.images_stored_here = saved;
                 }
                 if DraftWrites::latest(&check, sequence) {
                     composer
@@ -198,11 +201,13 @@ impl Composer {
             });
         };
         let images = fingerprint(&conversation_id, &stored.images);
-        let unchanged = self
-            .stored_content
-            .as_ref()
-            .and_then(Option::as_ref)
-            .is_some_and(|(_, stored)| *stored == images);
+        // A loaded draft may have lost its pictures since, when another window sent it.
+        let unchanged = self.images_stored_here
+            && self
+                .stored_content
+                .as_ref()
+                .and_then(Option::as_ref)
+                .is_some_and(|(_, stored)| *stored == images);
         let content = Some((stored.payload.clone(), images));
         let record = DraftRecord {
             conversation_id,
@@ -239,6 +244,7 @@ impl Composer {
         }
         let saved = self.write_draft_now(write, cx);
         self.stored_content = saved.then_some(content);
+        self.images_stored_here = saved;
         saved
     }
 
@@ -331,6 +337,7 @@ impl Composer {
         }
         self.draft_save = None;
         self.stored_content = self.pending_draft_write(cx).map(|pending| pending.content);
+        self.images_stored_here = false;
     }
 }
 

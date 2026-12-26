@@ -278,6 +278,8 @@ pub struct Composer {
     draft_writes: drafts::DraftWrites,
     /// What the store holds for this place as far as this box knows; `None` when unknown.
     stored_content: Option<drafts::DraftContent>,
+    /// This box itself stored the pictures of `stored_content`.
+    images_stored_here: bool,
     schedule: Option<schedule::SchedulePopover>,
     scheduling: Option<String>,
     scheduling_for: Option<String>,
@@ -433,6 +435,7 @@ impl Composer {
             draft_save: None,
             draft_writes: drafts::DraftWrites::default(),
             stored_content: None,
+            images_stored_here: false,
             schedule: None,
             scheduling: None,
             scheduling_for: None,

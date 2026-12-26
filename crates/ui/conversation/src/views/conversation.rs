@@ -4214,6 +4214,40 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn the_subject_of_a_closed_post_survives_other_places(cx: &mut TestAppContext) {
+        let channel = || Selection::Channel(DRAFT_CHANNEL.into());
+        let (handle, view, _) = view_of(cx, channel());
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_new_post(window, cx);
+            view.restore_subject(Some("Release plan"), window, cx);
+            view.set_composer_text("new post", window, cx);
+            view.cancel_new_post(window, cx);
+        });
+        let subject = |cx: &mut TestAppContext| {
+            cx.update(|cx| view.read(cx).subject.read(cx).value().to_string())
+        };
+        step(cx, handle, &view, |view, window, cx| {
+            view.open(Selection::Chat("demo-chat-1".into()), window, cx)
+        });
+        assert_eq!(subject(cx), "");
+        step(cx, handle, &view, |view, window, cx| {
+            view.open(channel(), window, cx)
+        });
+        assert_eq!(subject(cx), "Release plan");
+        step(cx, handle, &view, |view, window, cx| {
+            view.cancel_new_post(window, cx);
+            view.enter_draft(window, cx)
+        });
+        assert_eq!(subject(cx), "");
+        let back = step(cx, handle, &view, |view, window, cx| {
+            view.leave_draft(window, cx);
+            view.open(channel(), window, cx)
+        });
+        assert_eq!(back, holds("new post", None));
+        assert_eq!(subject(cx), "Release plan");
+    }
+
+    #[gpui_kit::test]
     fn an_unsent_post_without_a_subject_shows_again_after_a_thread(cx: &mut TestAppContext) {
         let (handle, view, _) = view_of(cx, Selection::Channel(DRAFT_CHANNEL.into()));
         step(cx, handle, &view, |view, window, cx| {

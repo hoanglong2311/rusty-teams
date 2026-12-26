@@ -215,6 +215,9 @@ impl ConversationView {
     pub(super) fn enter_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.draft_active {
             self.stop_typing(cx);
+            self.leave_composer_place("", None, cx);
+            self.close_new_post(cx);
+            self.restore_subject(None, window, cx);
             self.draft_active = true;
             self.close_inline_edit(cx);
             self.current = None;
