@@ -3926,24 +3926,71 @@ two https://c.d"
     }
 
     #[gpui_kit::test]
-    fn an_untouched_empty_box_leaves_the_draft_of_another_window(cx: &mut TestAppContext) {
+    fn a_box_without_changes_leaves_the_draft_of_another_window(cx: &mut TestAppContext) {
         let (handle, composer) = demo_composer(cx);
         cx.update_window(handle, |_, window, cx| {
             composer.update(cx, |composer, cx| {
                 let store = composer.app.read(cx).store.clone();
                 let key = "channel;messageid=a";
+                let other_window_writes = || {
+                    store
+                        .save_draft(&store::DraftRecord {
+                            conversation_id: key.into(),
+                            payload: "{}".into(),
+                            preview: "typed in the call pane".into(),
+                            images: Vec::new(),
+                            updated_at: chrono::Utc::now(),
+                        })
+                        .unwrap()
+                };
+                let preview = || store.draft(key).unwrap().map(|draft| draft.preview);
+                let theirs = Some("typed in the call pane".to_owned());
+
+                // Never touched.
                 composer.set_conversation_thread("channel", Some("a"), window, cx);
-                store
-                    .save_draft(&store::DraftRecord {
-                        conversation_id: key.into(),
-                        payload: "{}".into(),
-                        preview: "typed in the call pane".into(),
-                        images: Vec::new(),
-                        updated_at: chrono::Utc::now(),
-                    })
-                    .unwrap();
+                other_window_writes();
                 composer.set_conversation("channel", window, cx);
-                assert!(store.draft(key).unwrap().is_some());
+                assert_eq!(preview(), theirs);
+
+                // Emptied, and that is stored already.
+                composer.set_conversation_thread("channel", Some("a"), window, cx);
+                composer.set_text("mine", window, cx);
+                composer.save_draft_now(cx);
+                composer.set_text("", window, cx);
+                composer.save_draft_now(cx);
+                assert_eq!(preview(), None);
+                other_window_writes();
+                composer.set_conversation("channel", window, cx);
+                assert_eq!(preview(), theirs);
+
+                // Loaded with text that the other window sends meanwhile.
+                composer.set_conversation_thread("channel", Some("a"), window, cx);
+                composer.set_text("mine", window, cx);
+                composer.set_conversation("channel", window, cx);
+                composer.set_conversation_thread("channel", Some("a"), window, cx);
+                assert_eq!(composer.current_draft(cx).text(), "mine");
+                store.delete_draft(key).unwrap();
+                composer.set_conversation("channel", window, cx);
+                assert_eq!(preview(), None);
+            });
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_draft_cleared_just_before_a_rekey_stays_cleared(cx: &mut TestAppContext) {
+        let (handle, composer) = demo_composer(cx);
+        cx.update_window(handle, |_, window, cx| {
+            composer.update(cx, |composer, cx| {
+                let store = composer.app.read(cx).store.clone();
+                composer.set_conversation("old", window, cx);
+                composer.set_text("saved", window, cx);
+                composer.save_draft_now(cx);
+                composer.set_text("", window, cx);
+                composer.schedule_draft_save(cx);
+                let kept = store.rekey_chat("old", "new").unwrap();
+                composer.rekey_conversation("old", "new", kept, cx);
+                assert!(store.draft("new").unwrap().is_none());
             });
         })
         .unwrap();

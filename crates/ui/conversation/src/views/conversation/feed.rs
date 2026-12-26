@@ -294,7 +294,9 @@ impl ConversationView {
     }
 
     pub(super) fn sync_reply_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.reply_root = None;
+        if let Some(open_reply) = self.reply_root.take() {
+            self.keep_reply_draft(&open_reply, cx);
+        }
         let (Some(composer), Some(conversation_id)) =
             (self.reply_composer.clone(), self.conversation_id())
         else {
@@ -558,17 +560,7 @@ impl ConversationView {
         {
             return;
         }
-        // The subject belongs to the draft being left, so it is saved before the card closes.
-        // Escape closes the card but keeps the subject.
-        if self.has_subject(cx) {
-            let subject = self.subject.clone();
-            self.composer.update(cx, |composer, cx| {
-                composer.set_post_layout(Some(subject), cx)
-            });
-        }
-        self.composer.update(cx, |composer, cx| {
-            composer.leave_conversation(&conversation_id, root.as_deref(), cx)
-        });
+        self.leave_composer_place(&conversation_id, root.as_deref(), cx);
         self.close_new_post(cx);
         self.restore_subject(None, window, cx);
         self.composer.update(cx, |composer, cx| {
@@ -578,6 +570,23 @@ impl ConversationView {
         if self.in_feed() && self.composer.read(cx).has_live_content(cx) {
             self.mark_new_post_open(cx);
         }
+    }
+
+    /// Saves the draft of the place the box is leaving. The subject belongs to that draft, also
+    /// when Escape closed the card, so this runs before the subject is cleared.
+    pub(super) fn leave_composer_place(
+        &mut self,
+        next_conversation_id: &str,
+        next_thread_root: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let subject = self.has_subject(cx).then(|| self.subject.clone());
+        self.composer.update(cx, |composer, cx| {
+            if subject.is_some() {
+                composer.set_post_layout(subject, cx);
+            }
+            composer.leave_conversation(next_conversation_id, next_thread_root, cx)
+        });
     }
 
     /// `move_composer` for callers without a window, such as a jump from a notification. It

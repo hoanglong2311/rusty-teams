@@ -49,9 +49,7 @@ impl ConversationView {
             .pinned_thread
             .clone()
             .filter(|_| matches!(selection, Selection::Channel(_)));
-        self.composer.update(cx, |composer, cx| {
-            composer.leave_conversation(&next_conversation_id, next_thread_root.as_deref(), cx)
-        });
+        self.leave_composer_place(&next_conversation_id, next_thread_root.as_deref(), cx);
         self.close_new_post(cx);
         self.feed_stash = None;
         self.feed_at_top = true;

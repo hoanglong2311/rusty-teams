@@ -276,7 +276,8 @@ pub struct Composer {
     kept_target_draft: Option<String>,
     draft_save: Option<Task<()>>,
     draft_writes: drafts::DraftWrites,
-    saved_images: Option<drafts::ImageFingerprint>,
+    /// What the store holds for this place as far as this box knows; `None` when unknown.
+    stored_content: Option<drafts::DraftContent>,
     schedule: Option<schedule::SchedulePopover>,
     scheduling: Option<String>,
     scheduling_for: Option<String>,
@@ -431,7 +432,7 @@ impl Composer {
             kept_target_draft: None,
             draft_save: None,
             draft_writes: drafts::DraftWrites::default(),
-            saved_images: None,
+            stored_content: None,
             schedule: None,
             scheduling: None,
             scheduling_for: None,
@@ -1233,7 +1234,7 @@ impl Composer {
             self.save_draft_now(cx);
             self.preserve_stored_draft = None;
             self.draft_save = None;
-            self.saved_images = None;
+            self.stored_content = None;
             self.draft_before_edit = None;
             let carry = self.carry_images_into.take().as_deref() == Some(conversation_id);
             self.conversation_id = Some(conversation_id.to_owned());
