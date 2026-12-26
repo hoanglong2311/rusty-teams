@@ -368,11 +368,13 @@ Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.
   </table>
 </div>
 
-### Everyone who contributed
+### Everyone who contributed (`hoanglong2311/rusty-teams` & upstream)
 
-<a href="https://github.com/danieldaeschle/rusty-teams/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=danieldaeschle/rusty-teams" alt="Contributors to Rusty Teams">
+<a href="https://github.com/hoanglong2311/rusty-teams/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=hoanglong2311/rusty-teams" alt="Contributors to TeamsMe (hoanglong2311/rusty-teams)">
 </a>
+
+<sub>Built on top of upstream <a href="https://github.com/danieldaeschle/rusty-teams/graphs/contributors">danieldaeschle/rusty-teams contributors</a>.</sub>
 
 ## License
 
