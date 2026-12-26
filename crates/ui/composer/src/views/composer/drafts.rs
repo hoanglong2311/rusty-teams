@@ -18,6 +18,15 @@ const IMAGE_ONLY_PREVIEW: &str = "composer.draft.image";
 
 pub(super) type ImageFingerprint = (String, Vec<(String, usize, Option<u32>, Option<u32>)>);
 
+/// What a stored draft holds, to tell whether the box has anything new to write.
+/// `None` stands for no draft.
+pub(super) type DraftContent = Option<(String, ImageFingerprint)>;
+
+struct PendingWrite {
+    write: DraftWrite,
+    content: DraftContent,
+}
+
 fn fingerprint(conversation_id: &str, images: &[AttachmentImage]) -> ImageFingerprint {
     let images = images
         .iter()
@@ -103,16 +112,26 @@ impl DraftWrites {
     }
 }
 
+/// Where a draft is stored: a channel thread has its own, apart from the channel's new post.
+pub(super) fn stored_draft_key(conversation_id: &str, thread_root: Option<&str>) -> String {
+    match thread_root {
+        Some(root) => format!("{conversation_id};messageid={root}"),
+        None => conversation_id.to_owned(),
+    }
+}
+
 impl Composer {
     pub fn schedule_draft_save(&mut self, cx: &mut Context<Self>) {
         self.draft_save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(DRAFT_SAVE_DELAY).await;
-            let Ok(Some((write, fingerprint, store, landed, sequence))) =
+            let Ok(Some((write, content, store, landed, sequence))) =
                 this.update(cx, |composer, cx| {
-                    let (write, fingerprint) = composer.pending_draft_write(cx)?;
+                    let PendingWrite { write, content } = composer.pending_draft_write(cx)?;
+                    // Unknown until the write lands: a later edit may drop this task before.
+                    composer.stored_content = None;
                     Some((
                         write,
-                        fingerprint,
+                        content,
                         composer.app.read(cx).store.clone(),
                         composer.draft_writes.landed.clone(),
                         composer.draft_writes.next(),
@@ -133,7 +152,8 @@ impl Composer {
             };
             this.update(cx, |composer, cx| {
                 if composer.draft_writes.issued == sequence {
-                    composer.saved_images = fingerprint.filter(|_| saved);
+                    composer.stored_content = saved.then_some(content);
+                    composer.images_stored_here = saved;
                 }
                 if DraftWrites::latest(&check, sequence) {
                     composer
@@ -152,10 +172,7 @@ impl Composer {
             .filter(|conversation_id| !conversation_id.is_empty())
             .filter(|_| self.editing.is_none() && !self.inline)
             .filter(|id| self.preserve_stored_draft.as_deref() != Some(*id))?;
-        Some(match &self.draft_thread {
-            Some(root) => format!("{id};messageid={root}"),
-            None => id.to_owned(),
-        })
+        Some(stored_draft_key(id, self.draft_thread.as_deref()))
     }
 
     fn storable_draft(&self, cx: &App) -> Option<Outgoing> {
@@ -172,16 +189,26 @@ impl Composer {
         self.storable_draft(cx).is_some() || self.has_attachments(cx)
     }
 
-    fn pending_draft_write(&self, cx: &App) -> Option<(DraftWrite, Option<ImageFingerprint>)> {
+    fn pending_draft_write(&self, cx: &App) -> Option<PendingWrite> {
         let conversation_id = self.draft_key()?;
         let stored = self
             .storable_draft(cx)
             .and_then(|outgoing| Some((draft_preview(&outgoing), encode(&outgoing)?)));
         let Some((preview, stored)) = stored else {
-            return Some((DraftWrite::Delete(conversation_id), None));
+            return Some(PendingWrite {
+                write: DraftWrite::Delete(conversation_id),
+                content: None,
+            });
         };
-        let current = fingerprint(&conversation_id, &stored.images);
-        let unchanged = self.saved_images.as_ref() == Some(&current);
+        let images = fingerprint(&conversation_id, &stored.images);
+        // A loaded draft may have lost its pictures since, when another window sent it.
+        let unchanged = self.images_stored_here
+            && self
+                .stored_content
+                .as_ref()
+                .and_then(Option::as_ref)
+                .is_some_and(|(_, stored)| *stored == images);
+        let content = Some((stored.payload.clone(), images));
         let record = DraftRecord {
             conversation_id,
             payload: stored.payload,
@@ -194,7 +221,7 @@ impl Composer {
         } else {
             DraftWrite::Full(record)
         };
-        Some((write, Some(current)))
+        Some(PendingWrite { write, content })
     }
 
     fn write_draft_now(&mut self, write: DraftWrite, cx: &mut Context<Self>) -> bool {
@@ -208,21 +235,28 @@ impl Composer {
     }
 
     pub fn save_draft_now(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((write, fingerprint)) = self.pending_draft_write(cx) else {
+        let Some(PendingWrite { write, content }) = self.pending_draft_write(cx) else {
             return true;
         };
+        // Nothing new in this box: another window may have written or sent the draft since.
+        if self.stored_content.as_ref() == Some(&content) {
+            return true;
+        }
         let saved = self.write_draft_now(write, cx);
-        self.saved_images = fingerprint.filter(|_| saved);
+        self.stored_content = saved.then_some(content);
+        self.images_stored_here = saved;
         saved
     }
 
     pub(super) fn clear_stored_draft(&mut self, cx: &mut Context<Self>) {
         self.draft_save = None;
-        self.saved_images = None;
+        self.stored_content = None;
         let Some(conversation_id) = self.draft_key() else {
             return;
         };
-        self.write_draft_now(DraftWrite::Delete(conversation_id), cx);
+        if self.write_draft_now(DraftWrite::Delete(conversation_id), cx) {
+            self.stored_content = Some(None);
+        }
     }
 
     /// A new chat landed in one that has a saved draft: text typed since the send must not
@@ -245,7 +279,7 @@ impl Composer {
             return;
         }
         let had_pending_save = self.draft_save.take().is_some();
-        self.saved_images = None;
+        self.stored_content = None;
         let has_storable_draft = self.storable_draft(cx).is_some();
         self.write_draft_now(DraftWrite::Delete(old_id.to_owned()), cx);
         if kept_target_draft {
@@ -266,6 +300,14 @@ impl Composer {
                 self.save_draft_now(cx);
             }
         }
+    }
+
+    /// Whether the draft stored under `key` is still the message with this HTML.
+    pub(super) fn stored_draft_is(&self, key: &str, html: &str, cx: &App) -> bool {
+        let stored = self.app.read(cx).store.draft(key).ok().flatten();
+        stored
+            .and_then(|record| decode(&record.payload, &record.images))
+            .is_some_and(|outgoing| outgoing.html() == html)
     }
 
     pub(super) fn load_stored_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -294,6 +336,8 @@ impl Composer {
             }
         }
         self.draft_save = None;
+        self.stored_content = self.pending_draft_write(cx).map(|pending| pending.content);
+        self.images_stored_here = false;
     }
 }
 

@@ -294,7 +294,9 @@ impl ConversationView {
     }
 
     pub(super) fn sync_reply_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.reply_root = None;
+        if let Some(open_reply) = self.reply_root.take() {
+            self.keep_reply_draft(&open_reply, cx);
+        }
         let (Some(composer), Some(conversation_id)) =
             (self.reply_composer.clone(), self.conversation_id())
         else {
@@ -520,6 +522,9 @@ impl ConversationView {
     }
 
     pub(super) fn enter_thread_mode(&mut self, root_id: String, cx: &mut Context<Self>) {
+        if let Some(open_reply) = self.reply_root.take() {
+            self.keep_reply_draft(&open_reply, cx);
+        }
         let Some(current) = self.current.as_mut() else {
             return;
         };
@@ -535,7 +540,67 @@ impl ConversationView {
         }
         current.mode = ViewMode::Thread(root_id);
         current.pending_reply_jump = None;
-        self.reply_root = None;
+        self.move_composer_soon(cx);
+    }
+
+    /// Takes the composer to the thread or feed on screen, so text typed for one place is never
+    /// sent to another. Each place gets its own draft back.
+    pub(super) fn move_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft_active {
+            return;
+        }
+        let Some(conversation_id) = self.conversation_id() else {
+            return;
+        };
+        let root = self.typing_root();
+        if self
+            .composer
+            .read(cx)
+            .is_in(&conversation_id, root.as_deref())
+        {
+            return;
+        }
+        self.leave_composer_place(&conversation_id, root.as_deref(), cx);
+        self.close_new_post(cx);
+        self.restore_subject(None, window, cx);
+        self.composer.update(cx, |composer, cx| {
+            composer.set_conversation_thread(&conversation_id, root.as_deref(), window, cx)
+        });
+        // An unfinished post must not hide behind the closed card.
+        if self.in_feed() && self.composer.read(cx).has_live_content(cx) {
+            self.mark_new_post_open(cx);
+        }
+    }
+
+    /// Saves the draft of the place the box is leaving. The subject belongs to that draft, also
+    /// when Escape closed the card, so this runs before the subject is cleared.
+    pub(super) fn leave_composer_place(
+        &mut self,
+        next_conversation_id: &str,
+        next_thread_root: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let subject = self.has_subject(cx).then(|| self.subject.clone());
+        self.composer.update(cx, |composer, cx| {
+            if subject.is_some() {
+                composer.set_post_layout(subject, cx);
+            }
+            composer.leave_conversation(next_conversation_id, next_thread_root, cx)
+        });
+    }
+
+    /// `move_composer` for callers without a window, such as a jump from a notification. It
+    /// runs before the next input event.
+    fn move_composer_soon(&self, cx: &mut Context<Self>) {
+        let (view, window) = (cx.entity().downgrade(), self.window_handle);
+        cx.defer(move |cx| {
+            window
+                .update(cx, |_, window, cx| {
+                    view.update(cx, |this, cx| this.move_composer(window, cx))
+                        .ok();
+                })
+                .ok();
+        });
     }
 
     pub(super) fn enter_feed_mode(&mut self, cx: &App) -> bool {
@@ -576,6 +641,7 @@ impl ConversationView {
         self.stop_typing(cx);
         self.stop_reply_typing(cx);
         self.enter_thread_mode(root_id.clone(), cx);
+        self.move_composer(window, cx);
         self.reload_pending(cx);
         self.rebuild(true, cx);
         self.refresh_thread(root_id, cx);
@@ -613,6 +679,7 @@ impl ConversationView {
     pub(super) fn back_to_threads(&mut self, cx: &mut Context<Self>) {
         self.stop_typing(cx);
         let restored = self.enter_feed_mode(cx);
+        self.move_composer_soon(cx);
         self.reload_pending(cx);
         self.rebuild(!restored, cx);
     }
