@@ -7,14 +7,15 @@ usage() {
   cat <<'EOF'
 Usage:
   scripts/release-macos.sh <vX.Y.Z> [--out-dir <dir>] [--allow-branch] [--prerelease]
-  scripts/release-macos.sh <vX.Y.Z> --publish --notes-file <path> --smoke-verified [--repo <owner/repo>] [--out-dir <dir>] [--prerelease]
+  scripts/release-macos.sh <vX.Y.Z> --publish --notes-file <path> --smoke-verified [--repo <owner/repo>] [--tap-repo <owner/repo>] [--skip-homebrew-tap] [--out-dir <dir>] [--prerelease]
   scripts/release-macos.sh --help
 
 Modes:
   Stage only (default)  Runs all local gates (1-5), builds & signs .app, stages zip + SHA256SUMS.
   --publish             Runs strict gates (disallows --allow-branch), verifies release notes &
-                        manual smoke attestation, publishes GitHub Release, and cancels the
-                        auto-triggered tag CI Build workflow run.
+                        manual smoke attestation, publishes GitHub Release, syncs the Homebrew tap
+                        cask directly for stable arm64 releases, and cancels any auto-triggered
+                        tag CI Build workflow run.
 
 Options:
   --out-dir <dir>       Output directory for staged zip and SHA256SUMS (default: dist/<tag>)
@@ -24,6 +25,8 @@ Options:
   --notes-file <path>   Path to non-empty Markdown release notes (required with --publish)
   --smoke-verified      Confirm manual smoke checklist in docs/release-macos.md passed (required with --publish)
   --repo <owner/repo>   Target GitHub repo for --publish (default: hoanglong2311/rusty-teams)
+  --tap-repo <o/r>      Homebrew tap repo to bump on stable arm64 --publish (default: hoanglong2311/homebrew-tap)
+  --skip-homebrew-tap   Skip automatic Homebrew tap update on --publish
   -h, --help            Show this help text
 
 Environment:
@@ -37,7 +40,7 @@ Gates (fail-fast, cannot be skipped):
   3. Disk & incremental guard   >= 3 GiB free on /, clears incremental cache, sets CARGO_INCREMENTAL=0
   4. Locked tests & check       cargo test -p app-base --lib --release --locked + cargo check -p app --locked
   5. Build & artifact verify    TEAMS_RELEASE_TAG stamped, codesign --deep --strict, Info.plist, arch, PK header, SHA256SUMS
-  6. Publish gate (--publish)   --smoke-verified, non-empty --notes-file, gh auth, release create, cancel tag CI Build
+  6. Publish & tap sync         --smoke-verified, non-empty --notes-file, gh auth, release create, sync Homebrew tap cask, cancel tag CI Build
 EOF
 }
 
@@ -63,6 +66,8 @@ PUBLISH=0
 NOTES_FILE=""
 SMOKE_VERIFIED=0
 REPO="hoanglong2311/rusty-teams"
+TAP_REPO="hoanglong2311/homebrew-tap"
+SKIP_HOMEBREW_TAP=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -100,6 +105,15 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || fail "--repo requires owner/repo"
       REPO="$2"
       shift 2
+      ;;
+    --tap-repo)
+      [[ $# -ge 2 ]] || fail "--tap-repo requires owner/repo"
+      TAP_REPO="$2"
+      shift 2
+      ;;
+    --skip-homebrew-tap)
+      SKIP_HOMEBREW_TAP=1
+      shift
       ;;
     -*)
       fail "Unknown option: $1 (run with --help)"
@@ -316,8 +330,8 @@ if [[ "$PUBLISH" -eq 0 ]]; then
   exit 0
 fi
 
-# Gate 6: Publish to GitHub Releases & cancel auto-triggered tag CI Build
-step "Gate 6/6: Publish GitHub Release & cancel auto-triggered tag CI Build"
+# Gate 6: Publish to GitHub Releases, sync Homebrew tap cask, and cancel any tag CI Build
+step "Gate 6/6: Publish GitHub Release, sync Homebrew tap & cancel tag CI Build"
 RELEASE_FLAGS=(--repo "$REPO" --target main --title "$TAG" --notes-file "$NOTES_FILE")
 if [[ "$PRERELEASE" -eq 1 ]]; then
   RELEASE_FLAGS+=(--prerelease)
@@ -327,15 +341,61 @@ fi
 
 gh release create "$TAG" "${RELEASE_FLAGS[@]}" "$OUT_DIR/$ZIP_NAME" "$OUT_DIR/SHA256SUMS"
 
+if [[ "$PRERELEASE" -eq 0 && "$ARCH" == "arm64" && "$SKIP_HOMEBREW_TAP" -eq 0 ]]; then
+  ZIP_SHA256="$(awk -v n="$ZIP_NAME" '$2 == n || $2 == "*"n { print $1 }' "$OUT_DIR/SHA256SUMS" | head -1)"
+  [[ "$ZIP_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "Could not read valid sha256 for $ZIP_NAME from $OUT_DIR/SHA256SUMS"
+  echo "Syncing Homebrew tap $TAP_REPO (Casks/rusty-teams.rb) to $VER ($ZIP_SHA256)..."
+  TAP_DIR="$(mktemp -d)"
+  trap 'rm -rf "$TAP_DIR"' EXIT
+  gh repo clone "$TAP_REPO" "$TAP_DIR" -- --depth 1
+  CASK_FILE="$TAP_DIR/Casks/rusty-teams.rb"
+  [[ -f "$CASK_FILE" ]] || fail "Casks/rusty-teams.rb not found in $TAP_REPO"
+
+  CURRENT_TAP_VER="$(sed -n -E 's/^  version "([^"]+)"$/\1/p' "$CASK_FILE")"
+  SHOULD_BUMP_TAP=1
+  if [[ -n "$CURRENT_TAP_VER" && "$CURRENT_TAP_VER" != "$VER" ]]; then
+    NEWEST_TAP_VER="$(printf '%s\n%s\n' "$CURRENT_TAP_VER" "$VER" | sort -V | tail -1)"
+    if [[ "$NEWEST_TAP_VER" != "$VER" ]]; then
+      warn "Tap $TAP_REPO is already at newer version $CURRENT_TAP_VER; skipping bump to $VER"
+      SHOULD_BUMP_TAP=0
+    fi
+  fi
+
+  if [[ "$SHOULD_BUMP_TAP" -eq 1 ]]; then
+    VERSION="$VER" SHA256="$ZIP_SHA256" ruby -e '
+      path = ARGV[0]
+      content = File.read(path)
+      content.sub!(/^  version "[^"]+"$/, %Q(  version "#{ENV.fetch("VERSION")}")) || abort("version line not found")
+      content.sub!(/^  sha256 "[^"]+"$/, %Q(  sha256 "#{ENV.fetch("SHA256")}")) || abort("sha256 line not found")
+      content.sub!(/^  name "Rusty Teams"$/, %Q(  name "TeamsMe"))
+      content.sub!(/^  app "Rusty Teams\.app"$/, %Q(  app "TeamsMe.app"))
+      content.gsub!("{{appdir}}/Rusty Teams.app", "{{appdir}}/TeamsMe.app")
+      File.write(path, content)
+    ' "$CASK_FILE"
+    ruby -c "$CASK_FILE"
+
+    AUTHOR_NAME="$(git config user.name || echo 'Long Nguyen')"
+    git -C "$TAP_DIR" config user.name "$AUTHOR_NAME"
+    git -C "$TAP_DIR" config user.email "$AUTHOR_EMAIL"
+    git -C "$TAP_DIR" add Casks/rusty-teams.rb
+    if git -C "$TAP_DIR" diff --cached --quiet; then
+      echo "OK: $TAP_REPO is already up to date at $VER"
+    else
+      git -C "$TAP_DIR" commit -q -m "chore: bump rusty-teams to v${VER} (TeamsMe.app)"
+      git -C "$TAP_DIR" push origin HEAD:main
+      echo "OK: Pushed v${VER} cask update to $TAP_REPO"
+    fi
+  fi
+fi
+
 sleep 8
 RUN_ID="$(gh run list --repo "$REPO" --workflow Build --branch "$TAG" --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)"
 if [[ -n "$RUN_ID" ]]; then
   echo "Cancelling auto-triggered tag CI Build run: $RUN_ID"
   gh run cancel "$RUN_ID" --repo "$REPO" || warn "Could not cancel Build run $RUN_ID; cancel it manually in GitHub Actions"
 else
-  warn "No auto-triggered Build workflow run found yet for tag $TAG; check GitHub Actions manually"
+  echo "OK: No auto-triggered Build workflow run for tag $TAG"
 fi
 
 echo ""
-echo "DONE: Published $TAG on $REPO from main."
-echo "Homebrew: .github/workflows/homebrew-tap.yml bumps hoanglong2311/homebrew-tap (needs HOMEBREW_TAP_TOKEN); check: gh run list --repo $REPO --workflow homebrew-tap.yml --limit 1"
+echo "DONE: Published $TAG on $REPO from main and synced $TAP_REPO."

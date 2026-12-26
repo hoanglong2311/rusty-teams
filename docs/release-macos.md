@@ -32,7 +32,7 @@ Every run enforces Gates 1–5 (fail-fast, cannot be skipped):
 | 3. Disk & incremental guard | Removes `target/<target>/release/incremental`, sets `CARGO_INCREMENTAL=0`, requires ≥ 3 GiB free on `/` (warns < 6 GiB) | Disk exhaustion (`os error 28`) during release builds |
 | 4. Locked tests & check | `cargo test -p app-base --lib --target <target> --release --locked` and `cargo check -p app --target <target> --release --locked` | `ui_locale` parity breaks, `release_feed`/`macos_update` regressions, `custom_theme` WCAG failures, unlocked lockfile drift |
 | 5. Build & artifact verify | `TEAMS_RELEASE_TAG=$TAG scripts/build-macos.sh crates/app teams`, `codesign --verify --deep --strict`, `Info.plist` (`CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleIdentifier`), binary arch, `strings` tag stamp check (`$TAG`), ZIP magic `PK\x03\x04`, `SHA256SUMS` | Missing About version tag, invalid ad-hoc signature, corrupt zip, wrong arch/checksum |
-| 6. Publish gate (`--publish`) | Requires `--smoke-verified`, non-empty `--notes-file`, `gh auth`, publishes release, cancels auto-triggered tag CI `Build` run | Unverified uploads or CI overwriting manual release assets |
+| 6. Publish & tap sync (`--publish`) | Requires `--smoke-verified`, non-empty `--notes-file`, `gh auth`, publishes release, directly updates `Casks/rusty-teams.rb` in `hoanglong2311/homebrew-tap` (stable arm64, `ruby -c` checked, never downgrades), and cancels any auto-triggered tag CI `Build` run | Unverified uploads, stale Homebrew tap when GitHub Actions is disabled, or CI overwriting manual release assets |
 
 ## CI enforcement (`.github/workflows/build.yml`)
 
@@ -45,11 +45,11 @@ Pushing a `v*` tag directly to GitHub cannot bypass these checks:
 
 ## Manual smoke checklist (before `--smoke-verified`)
 
-Quit any running `/Applications/Rusty Teams.app` (`Cmd+Q`) first — the app is single-instance, so launching the new bundle while the old one is open only focuses the old window.
+Quit any running `/Applications/TeamsMe.app` (`Cmd+Q`) first — the app is single-instance, so launching the new bundle while the old one is open only focuses the old window.
 
 1. Launch the built bundle:
    ```sh
-   open "target/aarch64-apple-darwin/release/Rusty Teams.app"
+   open "target/aarch64-apple-darwin/release/TeamsMe.app"
    ```
 2. **Settings → About**: shows the exact `vX.Y.Z` tag and `main` commit SHA; **Check now** reaches GitHub Releases cleanly.
 3. **Touch Bar / Notifications**: clicking a notification toast or closing a window causes no KVO crash (`_NSTouchBarFinderObservation`).
@@ -80,15 +80,18 @@ Include these sections in `<notes.md>` (public English, zero internal/PII data):
 scripts/release-macos.sh v0.11.2
 
 # 2. Quit old app (Cmd+Q) and run the manual smoke checklist on the built .app
-open "target/aarch64-apple-darwin/release/Rusty Teams.app"
+open "target/aarch64-apple-darwin/release/TeamsMe.app"
 
-# 3. Publish after smoke testing passes (re-runs gates, uploads, cancels tag CI Build)
-scripts/release-macos.sh v0.11.2 --publish --notes-file /tmp/release-v0.11.2.md --smoke-verified
+# 3. Publish after smoke testing passes (re-runs gates, uploads, syncs hoanglong2311/homebrew-tap, cancels tag CI Build)
+scripts/release-macos.sh v0.11.16 --publish --notes-file /tmp/release-v0.11.16.md --smoke-verified
 
-# 4. Optional: reclaim ~10+ GiB after publishing if disk space is tight
+# 4. Verify live Homebrew tap matches vX.Y.Z and SHA256SUMS (never assume GitHub Actions ran!)
+gh api repos/hoanglong2311/homebrew-tap/contents/Casks/rusty-teams.rb --jq '.content' | base64 -d | grep -E 'version|sha256'
+
+# 5. Optional: reclaim ~10+ GiB after publishing if disk space is tight
 rm -rf target
 ```
 
-Use `--allow-branch` only for stage-only testing on a feature branch; it is rejected with `--publish`.
+Use `--allow-branch` only for stage-only testing on a feature branch; it is rejected with `--publish`. Use `--skip-homebrew-tap` only when intentionally skipping the tap update.
 
-`--publish` only cancels the tag `Build` run; `Update Homebrew Tap` keeps running and bumps `hoanglong2311/homebrew-tap`. Check it with `gh run list -R hoanglong2311/rusty-teams --workflow homebrew-tap.yml --limit 1`. The in-repo `Casks/rusty-teams.rb` is not bumped automatically (branch protection on `main`); update `version` and `sha256` in the next PR to keep the direct-tap install in step.
+Because GitHub Actions may be disabled on this fork, `scripts/release-macos.sh --publish` updates `hoanglong2311/homebrew-tap` directly instead of relying on `.github/workflows/homebrew-tap.yml`. The in-repo `Casks/rusty-teams.rb` is not bumped automatically (branch protection on `main`); update its `version` and `sha256` in the next PR to keep the direct-tap install in step.
