@@ -185,7 +185,8 @@ impl ConversationView {
         self.composer.update(cx, |composer, cx| {
             composer.finish_schedule(conversation_id, recovered, window, cx)
         });
-        if self.in_feed() {
+        // A reply scheduled from a thread leaves the unfinished post on screen alone.
+        if self.in_feed() && !self.composer.read(cx).has_live_content(cx) {
             self.close_new_post(cx);
         }
         self.rebuild(false, cx);

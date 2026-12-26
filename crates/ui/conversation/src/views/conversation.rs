@@ -4197,6 +4197,54 @@ mod tests {
             assert!(view.new_post_open);
             assert_eq!(view.subject.read(cx).value().as_ref(), "Release plan");
         });
+
+        // Escape folds the card away; its subject still survives a visit to a thread.
+        step(cx, handle, &view, |view, window, cx| {
+            view.set_composer_text("", window, cx);
+            view.cancel_new_post(window, cx);
+        });
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_thread("t1".into(), window, cx)
+        });
+        step(cx, handle, &view, |view, _, cx| view.back_to_threads(cx));
+        cx.update(|cx| {
+            let subject = view.read(cx).subject.read(cx).value();
+            assert_eq!(subject.as_ref(), "Release plan")
+        });
+    }
+
+    #[gpui_kit::test]
+    fn an_unsent_post_without_a_subject_shows_again_after_a_thread(cx: &mut TestAppContext) {
+        let (handle, view, _) = view_of(cx, Selection::Channel(DRAFT_CHANNEL.into()));
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_new_post(window, cx);
+            view.set_composer_text("new post", window, cx);
+        });
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_thread("t1".into(), window, cx)
+        });
+        let feed = step(cx, handle, &view, |view, _, cx| view.back_to_threads(cx));
+        assert_eq!(feed, holds("new post", None));
+        cx.update(|cx| assert!(view.read(cx).new_post_open));
+    }
+
+    #[gpui_kit::test]
+    fn an_inline_reply_survives_opening_a_thread(cx: &mut TestAppContext) {
+        let (handle, view, _) = view_of(cx, Selection::Channel(DRAFT_CHANNEL.into()));
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_reply_editor("t1".into(), None, window, cx);
+            let reply = view.reply_composer.clone().unwrap();
+            reply.update(cx, |reply, cx| reply.set_text("inline", window, cx));
+            view.open_thread("meet-1".into(), window, cx);
+        });
+        step(cx, handle, &view, |view, window, cx| {
+            view.back_to_threads(cx);
+            view.open_reply_editor("t1".into(), None, window, cx);
+        });
+        cx.update(|cx| {
+            let reply = view.read(cx).reply_composer.clone().unwrap();
+            assert_eq!(reply.read(cx).unsent(cx).unwrap().text(), "inline");
+        });
     }
 
     #[gpui_kit::test]

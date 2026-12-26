@@ -293,6 +293,10 @@ impl Composer {
                 return;
             }
             let key = stored_draft_key(conversation_id, thread_root.as_deref());
+            // Text typed after scheduling is a new draft.
+            if !scheduled.is_some_and(|html| self.stored_draft_is(&key, &html, cx)) {
+                return;
+            }
             self.app.read(cx).store.delete_draft(&key).ok();
             self.app
                 .update(cx, |state, cx| state.refresh_local_previews(cx));

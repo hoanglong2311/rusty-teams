@@ -216,6 +216,11 @@ impl Composer {
         let Some((write, fingerprint)) = self.pending_draft_write(cx) else {
             return true;
         };
+        // An empty box nobody touched has nothing to delete: the stored draft may be one that
+        // another window is writing for the same place.
+        if matches!(write, DraftWrite::Delete(_)) && self.draft_save.is_none() {
+            return true;
+        }
         let saved = self.write_draft_now(write, cx);
         self.saved_images = fingerprint.filter(|_| saved);
         saved
@@ -271,6 +276,14 @@ impl Composer {
                 self.save_draft_now(cx);
             }
         }
+    }
+
+    /// Whether the draft stored under `key` is still the message with this HTML.
+    pub(super) fn stored_draft_is(&self, key: &str, html: &str, cx: &App) -> bool {
+        let stored = self.app.read(cx).store.draft(key).ok().flatten();
+        stored
+            .and_then(|record| decode(&record.payload, &record.images))
+            .is_some_and(|outgoing| outgoing.html() == html)
     }
 
     pub(super) fn load_stored_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {

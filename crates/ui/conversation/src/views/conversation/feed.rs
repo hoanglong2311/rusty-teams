@@ -520,6 +520,9 @@ impl ConversationView {
     }
 
     pub(super) fn enter_thread_mode(&mut self, root_id: String, cx: &mut Context<Self>) {
+        if let Some(open_reply) = self.reply_root.take() {
+            self.keep_reply_draft(&open_reply, cx);
+        }
         let Some(current) = self.current.as_mut() else {
             return;
         };
@@ -535,13 +538,12 @@ impl ConversationView {
         }
         current.mode = ViewMode::Thread(root_id);
         current.pending_reply_jump = None;
-        self.reply_root = None;
         self.move_composer_soon(cx);
     }
 
     /// Takes the composer to the thread or feed on screen, so text typed for one place is never
     /// sent to another. Each place gets its own draft back.
-    fn move_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.draft_active {
             return;
         }
@@ -557,6 +559,13 @@ impl ConversationView {
             return;
         }
         // The subject belongs to the draft being left, so it is saved before the card closes.
+        // Escape closes the card but keeps the subject.
+        if self.has_subject(cx) {
+            let subject = self.subject.clone();
+            self.composer.update(cx, |composer, cx| {
+                composer.set_post_layout(Some(subject), cx)
+            });
+        }
         self.composer.update(cx, |composer, cx| {
             composer.leave_conversation(&conversation_id, root.as_deref(), cx)
         });
@@ -565,6 +574,10 @@ impl ConversationView {
         self.composer.update(cx, |composer, cx| {
             composer.set_conversation_thread(&conversation_id, root.as_deref(), window, cx)
         });
+        // An unfinished post must not hide behind the closed card.
+        if self.in_feed() && self.composer.read(cx).has_live_content(cx) {
+            self.mark_new_post_open(cx);
+        }
     }
 
     /// `move_composer` for callers without a window, such as a jump from a notification. It
