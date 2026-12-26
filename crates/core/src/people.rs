@@ -6,7 +6,7 @@ use chatsvc::{ChatApp, bot_guid};
 use graph::{MentionTarget, Tag, User};
 use store::is_bot_id;
 
-use crate::engine::{Conversation, META_USER_ID, SyncEngine};
+use crate::engine::{Conversation, MEETING_CHAT_KIND, META_USER_ID, SyncEngine};
 use crate::error::{Error, Result};
 use crate::mentions::MentionInput;
 use crate::receipts::locked;
@@ -257,7 +257,7 @@ impl<R: Remote> SyncEngine<R> {
             .is_some_and(|chat| chat.kind.eq_ignore_ascii_case(ONE_ON_ONE_CHAT_KIND));
 
         let apps = self.mentionable_apps(conversation_id).await;
-        let everyone = ranked(self.everyone_entry(conversation_id)?.into_iter(), &query);
+        let everyone = self.everyone_entry(conversation_id)?;
         let mut local_seen: HashSet<String> = HashSet::from([my_user_id.clone()]);
         let mut local_member_names: HashMap<String, String> = HashMap::new();
         let mut bot_member_ids: HashSet<String> = HashSet::new();
@@ -299,12 +299,10 @@ impl<R: Remote> SyncEngine<R> {
                 seen.insert(person.user_id.clone());
             }
         }
-        // Below the members, like Teams, and never cut off by a long member list.
-        let people_limit = limit.saturating_sub(everyone.len());
-        candidates.truncate(people_limit);
-        // Every directory hit goes after these rows: a member hit before Everyone, any other after
-        // it. Rows already full of members and apps leave none of them room, so looking them up
-        // would cost a request on every keystroke for nothing.
+        // Everyone keeps the last row, never cut off by a long member list.
+        let people_limit = limit.saturating_sub(usize::from(everyone.is_some()));
+        // Every directory hit goes after these rows. Rows already full of members and apps leave
+        // none of them room, so looking them up would cost a request on every keystroke for nothing.
         let one_on_one_full = is_one_on_one
             && candidates
                 .iter()
@@ -367,13 +365,10 @@ impl<R: Remote> SyncEngine<R> {
                 }
             }
             candidates.extend(member_hits);
-            candidates.truncate(people_limit);
-            candidates.extend(everyone);
             candidates.extend(other_hits);
-        } else {
-            candidates.extend(everyone);
         }
-        candidates.truncate(limit);
+        candidates.truncate(people_limit);
+        candidates.extend(everyone);
         Ok(candidates)
     }
 
@@ -680,11 +675,16 @@ impl<R: Remote> SyncEngine<R> {
             .collect())
     }
 
+    /// Teams offers Everyone in group and meeting chats whatever is typed.
     fn everyone_entry(&self, conversation_id: &str) -> Result<Option<MentionCandidate>> {
         Ok(self
             .store
             .chat(conversation_id)?
-            .filter(|chat| chat.kind.eq_ignore_ascii_case(GROUP_CHAT_KIND))
+            .filter(|chat| {
+                [GROUP_CHAT_KIND, MEETING_CHAT_KIND]
+                    .iter()
+                    .any(|kind| chat.kind.eq_ignore_ascii_case(kind))
+            })
             .map(|chat| MentionCandidate::Everyone { chat_id: chat.id }))
     }
 
@@ -1060,13 +1060,12 @@ mod tests {
     }
 
     #[test]
-    fn everyone_matches_its_name_like_any_candidate() {
-        let everyone = || MentionCandidate::Everyone {
+    fn everyone_matches_only_text_in_its_name() {
+        let everyone = MentionCandidate::Everyone {
             chat_id: "19:g".to_owned(),
         };
-        assert_eq!(ranked([everyone()].into_iter(), "ev").len(), 1);
-        assert_eq!(ranked([everyone()].into_iter(), "").len(), 1);
-        assert!(ranked([everyone()].into_iter(), "ada").is_empty());
+        assert!(everyone.matches("ev") && everyone.matches(""));
+        assert!(!everyone.matches("ada"));
     }
 
     #[test]
