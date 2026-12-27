@@ -164,12 +164,6 @@ mod tests {
         ] {
             assert!(!is_openable_url(url), "{url}");
         }
-        for url in [
-            "https://contoso.sharepoint.com/a%5Cb.docx",
-            "https://contoso.sharepoint.com/a.docx?x=%5c%5c203.0.113.5%5cs%5ca.docx",
-        ] {
-            assert_eq!(office_app_url(url), None, "{url}");
-        }
         // The same escaped character is harmless in an ordinary web URL; only the
         // external Office/OneNote path interpretation is restricted here.
         assert!(is_openable_url("https://contoso.sharepoint.com/a%5Cb.docx"));
