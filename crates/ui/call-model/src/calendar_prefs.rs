@@ -142,6 +142,11 @@ pub struct CalendarPrefs {
     /// A click on a meeting opens its full details instead of the small card. Off by default, as
     /// Teams always opens the card first.
     pub open_expanded: bool,
+    /// People's calendars share one grid with the own calendar, as in Outlook. Off by default:
+    /// Teams shows them side by side.
+    pub merge_people: bool,
+    /// The grid leaves the own calendars out: closed with X, or "Show this only".
+    pub own_hidden: bool,
     #[serde(default = "default_show_lunar_calendar")]
     pub show_lunar_calendar: bool,
 }
@@ -158,6 +163,8 @@ impl Default for CalendarPrefs {
             work_hours: WorkHours::default(),
             mailbox_locale: None,
             open_expanded: false,
+            merge_people: false,
+            own_hidden: false,
             show_lunar_calendar: true,
         }
     }
