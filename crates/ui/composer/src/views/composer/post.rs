@@ -124,8 +124,13 @@ impl Composer {
     }
 
     /// Saves the draft with its post subject and banner before the post card closes.
-    pub fn leave_conversation(&mut self, next_conversation_id: &str, cx: &mut Context<Self>) {
-        if self.conversation_id.as_deref() != Some(next_conversation_id) {
+    pub fn leave_conversation(
+        &mut self,
+        next_conversation_id: &str,
+        next_thread_root: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_in(next_conversation_id, next_thread_root) {
             self.save_draft_now(cx);
             self.conversation_id = None;
         }
