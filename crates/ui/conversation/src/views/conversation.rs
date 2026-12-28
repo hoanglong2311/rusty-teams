@@ -4296,11 +4296,37 @@ mod tests {
             let file = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
             reply.update(cx, |reply, cx| reply.add_paths(vec![file], window, cx));
         });
-        assert!(!reply_is_empty(cx), "the file is attached");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
+        let files = |cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let reply = view.read(cx).reply_composer.clone().unwrap();
+                let unsent = reply.read(cx).unsent_with_attachments(cx);
+                unsent.map_or(0, |unsent| unsent.files.len())
+            })
+        };
+        assert_eq!(files(cx), 1, "the file is attached");
         step(cx, handle, &view, |view, window, cx| {
             view.open_reply_editor("meet-1".into(), None, window, cx)
         });
         assert!(reply_is_empty(cx));
+
+        // It waits in its own reply, after Escape and after another chat too.
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_reply_editor("t1".into(), None, window, cx)
+        });
+        assert_eq!(files(cx), 1);
+        step(cx, handle, &view, |view, _, cx| view.close_reply_editor(cx));
+        step(cx, handle, &view, |view, window, cx| {
+            view.open(Selection::Chat("demo-chat-1".into()), window, cx)
+        });
+        assert!(reply_is_empty(cx));
+        step(cx, handle, &view, |view, window, cx| {
+            view.open(Selection::Channel(DRAFT_CHANNEL.into()), window, cx);
+            view.open_reply_editor("t1".into(), None, window, cx);
+        });
+        assert_eq!(files(cx), 1);
     }
 
     #[gpui_kit::test]
@@ -4329,6 +4355,12 @@ mod tests {
         step(cx, handle, &view, |view, _, cx| {
             view.fetched_jump = Some("gone".into());
             view.show_loading_post("gone".into(), cx);
+            view.finish_loading_post(DRAFT_CHANNEL, "gone", Ok(Ok(None)), cx);
+            assert!(view.fetched_jump.is_none());
+
+            // Also when the user went elsewhere before the answer came.
+            view.fetched_jump = Some("gone".into());
+            view.loading_post = None;
             view.finish_loading_post(DRAFT_CHANNEL, "gone", Ok(Ok(None)), cx);
             assert!(view.fetched_jump.is_none());
         });
