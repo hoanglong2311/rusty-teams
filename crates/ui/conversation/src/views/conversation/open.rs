@@ -49,11 +49,27 @@ impl ConversationView {
             .pinned_thread
             .clone()
             .filter(|_| matches!(selection, Selection::Channel(_)));
+        // Picked again, for example from the Drafts list: an unfinished post stays as it is.
+        // The Threads layout has no box for a subject.
+        let threads_layout = matches!(
+            &selection,
+            Selection::Channel(channel_id) if self.app.read(cx).channel_view_layout(channel_id)
+                == crate::chat_settings_actions::ChannelViewLayout::Threads
+        );
+        let same_place = !threads_layout
+            && self
+                .composer
+                .read(cx)
+                .is_in(&next_conversation_id, next_thread_root.as_deref());
         self.leave_composer_place(&next_conversation_id, next_thread_root.as_deref(), cx);
-        self.close_new_post(cx);
+        if !same_place {
+            self.close_new_post(cx);
+        }
         self.feed_stash = None;
         self.feed_at_top = true;
-        self.restore_subject(None, window, cx);
+        if !same_place {
+            self.restore_subject(None, window, cx);
+        }
         self.toolbar_hovered = None;
         self.reset_copilot();
         crate::inline_video::stop(cx);
@@ -574,6 +590,11 @@ impl ConversationView {
         >,
         cx: &mut Context<Self>,
     ) {
+        let loaded = matches!(result, Ok(Ok(Some(_))));
+        if !loaded && self.fetched_jump.as_deref() == Some(message_id) {
+            // The next click asks again.
+            self.fetched_jump = None;
+        }
         if self.loading_post.as_deref() != Some(message_id) {
             return;
         }

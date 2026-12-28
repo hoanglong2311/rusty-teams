@@ -1663,6 +1663,17 @@ impl Composer {
         (!self.draft.is_blank() && self.editing.is_none()).then(|| self.compose(cx))
     }
 
+    /// Like `unsent`, but a message of only files or pictures counts too.
+    pub fn unsent_with_attachments(&self, cx: &App) -> Option<Outgoing> {
+        if self.editing.is_some() {
+            return None;
+        }
+        let outgoing = self.compose(cx);
+        let blank =
+            outgoing.draft.is_blank() && outgoing.images.is_empty() && outgoing.files.is_empty();
+        (!blank).then_some(outgoing)
+    }
+
     pub fn is_empty(&self, cx: &App) -> bool {
         self.draft.is_blank() && !self.has_attachments(cx)
     }

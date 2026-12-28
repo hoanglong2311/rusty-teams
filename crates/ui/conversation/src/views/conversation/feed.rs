@@ -294,15 +294,19 @@ impl ConversationView {
     }
 
     pub(super) fn sync_reply_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(open_reply) = self.reply_root.take() {
-            self.keep_reply_draft(&open_reply, cx);
+        let open_reply = self.reply_root.take();
+        if let Some(open_reply) = &open_reply {
+            self.keep_reply_draft(open_reply, cx);
         }
+        let dropped = self.reply_is_dropped(open_reply.as_deref());
         let (Some(composer), Some(conversation_id)) =
             (self.reply_composer.clone(), self.conversation_id())
         else {
             return;
         };
         composer.update(cx, |composer, cx| {
+            // First: a change of conversation deletes the uploads still in the tray.
+            composer.clear_attachments(dropped, cx);
             composer.set_conversation(&conversation_id, window, cx);
             composer.set_placeholder(&tr("composer.reply_in_thread"), window, cx);
             composer.set_text("", window, cx);
@@ -323,11 +327,15 @@ impl ConversationView {
         if changed && let Some(previous) = &previous {
             self.keep_reply_draft(previous, cx);
         }
+        let dropped = self.reply_is_dropped(previous.as_deref());
         let kept = self.reply_drafts.remove(&root_id).filter(|_| changed);
         composer.update(cx, |composer, cx| {
             match &kept {
                 Some(outgoing) => composer.restore(outgoing, window, cx),
-                None if changed => composer.set_text("", window, cx),
+                None if changed => {
+                    composer.set_text("", window, cx);
+                    composer.clear_attachments(dropped, cx);
+                }
                 None => {}
             }
             if quote.is_some() || kept.is_none() {
@@ -338,11 +346,16 @@ impl ConversationView {
         self.remeasure_posts(&[Some(root_id), previous], cx);
     }
 
+    /// A kept reply still needs its uploaded files. Those of a dropped one can go.
+    fn reply_is_dropped(&self, root_id: Option<&str>) -> bool {
+        root_id.is_some_and(|root_id| !self.reply_drafts.contains_key(root_id))
+    }
+
     fn keep_reply_draft(&mut self, root_id: &str, cx: &mut Context<Self>) {
         let unsent = self
             .reply_composer
             .as_ref()
-            .and_then(|composer| composer.read(cx).unsent(cx));
+            .and_then(|composer| composer.read(cx).unsent_with_attachments(cx));
         match unsent {
             Some(outgoing) => self.reply_drafts.insert(root_id.to_owned(), outgoing),
             None => self.reply_drafts.remove(root_id),
