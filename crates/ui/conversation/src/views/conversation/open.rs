@@ -49,11 +49,20 @@ impl ConversationView {
             .pinned_thread
             .clone()
             .filter(|_| matches!(selection, Selection::Channel(_)));
+        // Picked again, for example from the Drafts list: an unfinished post stays as it is.
+        let same_place = self
+            .composer
+            .read(cx)
+            .is_in(&next_conversation_id, next_thread_root.as_deref());
         self.leave_composer_place(&next_conversation_id, next_thread_root.as_deref(), cx);
-        self.close_new_post(cx);
+        if !same_place {
+            self.close_new_post(cx);
+        }
         self.feed_stash = None;
         self.feed_at_top = true;
-        self.restore_subject(None, window, cx);
+        if !same_place {
+            self.restore_subject(None, window, cx);
+        }
         self.toolbar_hovered = None;
         self.reset_copilot();
         crate::inline_video::stop(cx);
@@ -601,6 +610,8 @@ impl ConversationView {
             }
             Ok(Ok(Some(_))) => self.rebuild(true, cx),
             failure => {
+                // The next click asks again.
+                self.fetched_jump = None;
                 match &failure {
                     Ok(Err(error)) => {
                         self.notice = Some(crate::i18n::tr_with(

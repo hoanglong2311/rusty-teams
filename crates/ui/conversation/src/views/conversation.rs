@@ -4282,6 +4282,59 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_file_attached_to_one_inline_reply_does_not_join_another(cx: &mut TestAppContext) {
+        let (handle, view, _) = view_of(cx, Selection::Channel(DRAFT_CHANNEL.into()));
+        let reply_is_empty = |cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let reply = view.read(cx).reply_composer.clone().unwrap();
+                reply.read(cx).is_empty(cx)
+            })
+        };
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_reply_editor("t1".into(), None, window, cx);
+            let reply = view.reply_composer.clone().unwrap();
+            let file = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
+            reply.update(cx, |reply, cx| reply.add_paths(vec![file], window, cx));
+        });
+        assert!(!reply_is_empty(cx), "the file is attached");
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_reply_editor("meet-1".into(), None, window, cx)
+        });
+        assert!(reply_is_empty(cx));
+    }
+
+    #[gpui_kit::test]
+    fn an_unfinished_post_stays_when_its_channel_is_picked_again(cx: &mut TestAppContext) {
+        let channel = || Selection::Channel(DRAFT_CHANNEL.into());
+        let (handle, view, _) = view_of(cx, channel());
+        step(cx, handle, &view, |view, window, cx| {
+            view.open_new_post(window, cx);
+            view.restore_subject(Some("Release plan"), window, cx);
+            view.set_composer_text("new post", window, cx);
+        });
+        let again = step(cx, handle, &view, |view, window, cx| {
+            view.open(channel(), window, cx)
+        });
+        assert_eq!(again, holds("new post", None));
+        cx.update(|cx| {
+            let view = view.read(cx);
+            assert!(view.new_post_open);
+            assert_eq!(view.subject.read(cx).value().as_ref(), "Release plan");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_post_that_did_not_load_can_be_opened_again(cx: &mut TestAppContext) {
+        let (handle, view, _) = view_of(cx, Selection::Channel(DRAFT_CHANNEL.into()));
+        step(cx, handle, &view, |view, _, cx| {
+            view.fetched_jump = Some("gone".into());
+            view.show_loading_post("gone".into(), cx);
+            view.finish_loading_post(DRAFT_CHANNEL, "gone", Ok(Ok(None)), cx);
+            assert!(view.fetched_jump.is_none());
+        });
+    }
+
+    #[gpui_kit::test]
     fn channel_meeting_drafts_are_private_to_the_post_and_drop_foreign_quotes(
         cx: &mut TestAppContext,
     ) {

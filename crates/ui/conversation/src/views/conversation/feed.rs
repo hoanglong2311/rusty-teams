@@ -323,11 +323,18 @@ impl ConversationView {
         if changed && let Some(previous) = &previous {
             self.keep_reply_draft(previous, cx);
         }
+        // A kept reply still needs its uploaded files. Those of a dropped one can go.
+        let dropped = previous
+            .as_ref()
+            .is_some_and(|previous| !self.reply_drafts.contains_key(previous));
         let kept = self.reply_drafts.remove(&root_id).filter(|_| changed);
         composer.update(cx, |composer, cx| {
             match &kept {
                 Some(outgoing) => composer.restore(outgoing, window, cx),
-                None if changed => composer.set_text("", window, cx),
+                None if changed => {
+                    composer.set_text("", window, cx);
+                    composer.clear_attachments(dropped, cx);
+                }
                 None => {}
             }
             if quote.is_some() || kept.is_none() {

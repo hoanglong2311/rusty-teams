@@ -170,6 +170,15 @@ impl Composer {
             .as_deref()
             .is_some_and(|chat_id| self.app.read(cx).chat_has_external_member(chat_id))
     }
+    /// Empties the tray. `discard` also deletes what was uploaded, which nothing may still need.
+    pub fn clear_attachments(&mut self, discard: bool, cx: &mut Context<Self>) {
+        self.cancel_uploads();
+        let uploaded = self.tray.clear();
+        if discard {
+            self.discard_uploaded(uploaded, cx);
+        }
+        cx.notify();
+    }
     pub(super) fn cancel_uploads(&mut self) {
         for (_, handle) in self.uploads.drain() {
             handle.cancel();

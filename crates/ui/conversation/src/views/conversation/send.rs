@@ -1129,6 +1129,7 @@ impl ConversationView {
             }
         });
         let window_handle = window.window_handle();
+        let edited_in = self.typing_root();
         cx.spawn(async move |this, cx| {
             let failed = !matches!(receiver.await, Ok(Ok(())));
             if failed
@@ -1159,9 +1160,10 @@ impl ConversationView {
                 this.update(cx, |this, cx| {
                     this.saving_edits.remove(&message_id);
                     this.rebuild(false, cx);
-                    let same_chat =
-                        this.conversation_id().as_deref() == Some(&*edited_conversation);
-                    if failed && (!same_chat || proposal_id.is_some()) {
+                    let same_place = this.conversation_id().as_deref()
+                        == Some(&*edited_conversation)
+                        && this.typing_root() == edited_in;
+                    if failed && (!same_place || proposal_id.is_some()) {
                         this.notice = Some(crate::i18n::tr("conversation.notice.edit_failed"));
                         cx.notify();
                     } else if failed {
