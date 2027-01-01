@@ -411,11 +411,11 @@ fn parse_expiry(value: Option<&Value>) -> Option<DateTime<Utc>> {
     (parsed.year() < NEVER_YEAR).then_some(parsed)
 }
 
-fn parse_forced(forced: &Value) -> Option<ForcedAvailability> {
-    Some(ForcedAvailability {
-        kind: ForcedKind::from_code(forced.get("availability")?.as_str()?)?,
-        expires_at: parse_expiry(forced.get("expiry")),
-    })
+fn parse_forced(forced: &Value, now: DateTime<Utc>) -> Option<ForcedAvailability> {
+    let kind = ForcedKind::from_code(forced.get("availability")?.as_str()?)?;
+    let expires_at = parse_expiry(forced.get("expiry"));
+    let expired = expires_at.is_some_and(|expires_at| expires_at <= now);
+    (!expired).then_some(ForcedAvailability { kind, expires_at })
 }
 
 fn parse_note(note: &Value, now: DateTime<Utc>) -> Option<StatusNote> {
@@ -467,7 +467,9 @@ pub fn parse_status(body: &Value, mri: &str, now: DateTime<Utc>) -> Result<Prese
             .get("activity")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        forced: presence.get("forcedAvailability").and_then(parse_forced),
+        forced: presence
+            .get("forcedAvailability")
+            .and_then(|forced| parse_forced(forced, now)),
         note: presence.get("note").and_then(|note| parse_note(note, now)),
         out_of_office: presence
             .pointer("/calendarData/isOutOfOffice")
@@ -867,6 +869,18 @@ mod tests {
         let body = json!([{"mri": "m", "presence": {
             "availability": "Away",
             "forcedAvailability": {"availability": "Mystery"}
+        }}]);
+        assert_eq!(parse_status(&body, "m", at(12, 0)).unwrap().forced, None);
+    }
+
+    #[test]
+    fn expired_forced_availability_is_dropped() {
+        let body = json!([{"mri": "m", "presence": {
+            "availability": "Away",
+            "forcedAvailability": {
+                "availability": "Available",
+                "expiry": "2026-10-09T11:59:00Z"
+            }
         }}]);
         assert_eq!(parse_status(&body, "m", at(12, 0)).unwrap().forced, None);
     }

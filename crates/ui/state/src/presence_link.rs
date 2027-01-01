@@ -15,12 +15,14 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 const RETRY_BASE: Duration = Duration::from_secs(30);
 const RETRY_MAX: Duration = Duration::from_secs(240);
 const PERMANENT_FAILURE_RETRY: Duration = Duration::from_secs(30 * 60);
+const REREGISTER_AFTER: Duration = Duration::from_secs(40 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkSignal {
     Endpoint(String),
     Connected,
     Disconnected,
+    Refresh,
 }
 
 pub fn report_due(
@@ -156,6 +158,7 @@ struct Link<T: CardTransport> {
     endpoint_id: Option<String>,
     retired_endpoints: Vec<RetiredEndpoint>,
     registered: bool,
+    registered_at: Option<Instant>,
     applied: ActivityReporting,
     applied_presence: Option<EndpointPresence>,
     down_since: Option<Instant>,
@@ -179,6 +182,7 @@ impl<T: CardTransport> Link<T> {
             endpoint_id: None,
             retired_endpoints: Vec::new(),
             registered: false,
+            registered_at: None,
             applied: ActivityReporting::Transport,
             applied_presence: None,
             down_since: None,
@@ -306,6 +310,7 @@ impl<T: CardTransport> Link<T> {
                     self.queue_retired(previous);
                 }
                 self.registered = false;
+                self.registered_at = None;
                 self.applied = ActivityReporting::Transport;
                 self.applied_presence = None;
                 self.down_since = None;
@@ -314,6 +319,8 @@ impl<T: CardTransport> Link<T> {
             }
             LinkSignal::Connected => {
                 if self.down_since.take().is_some() {
+                    self.registered = false;
+                    self.registered_at = None;
                     self.last_report = None;
                     self.retry.succeeded();
                     for entry in &mut self.retired_endpoints {
@@ -323,6 +330,11 @@ impl<T: CardTransport> Link<T> {
             }
             LinkSignal::Disconnected => {
                 self.down_since.get_or_insert_with(Instant::now);
+            }
+            LinkSignal::Refresh => {
+                self.registered = false;
+                self.registered_at = None;
+                self.retry.clear_backoff();
             }
         }
         self.reconcile(false).await;
@@ -343,11 +355,19 @@ impl<T: CardTransport> Link<T> {
                     self.retry.clear_backoff();
                 }
                 let wanted_presence = *self.call_presence.borrow_and_update();
+                let stale = *self.activity.borrow()
+                    && self
+                        .registered_at
+                        .is_some_and(|at| now.duration_since(at) >= REREGISTER_AFTER);
                 if (!self.registered
+                    || stale
                     || self.applied != wanted
                     || self.applied_presence != Some(wanted_presence))
                     && self.retry.may_attempt(now)
                 {
+                    if stale {
+                        self.registered = false;
+                    }
                     self.register(&endpoint_id, wanted, wanted_presence, now)
                         .await;
                 }
@@ -400,6 +420,7 @@ impl<T: CardTransport> Link<T> {
         {
             Ok(()) => {
                 self.registered = true;
+                self.registered_at = Some(now);
                 self.applied = reporting;
                 self.applied_presence = Some(presence);
                 self.retry.succeeded();
@@ -438,6 +459,7 @@ impl<T: CardTransport> Link<T> {
             {
                 Ok(()) => {
                     self.registered = true;
+                    self.registered_at = Some(Instant::now());
                     self.applied = ActivityReporting::Direct;
                     self.applied_presence = Some(presence);
                     self.retry.succeeded();
@@ -452,6 +474,7 @@ impl<T: CardTransport> Link<T> {
                 }
                 Err(_) => {
                     self.registered = false;
+                    self.registered_at = None;
                     self.applied_presence = None;
                 }
             }
@@ -1095,6 +1118,70 @@ mod tests {
         assert_eq!(
             calls(&sent),
             ["PUT /endpoints/ Transport", "DELETE /endpoints/a -"]
+        );
+    }
+
+    #[tokio::test]
+    async fn short_disconnect_and_reconnect_reregisters_endpoint_and_resends_activity() {
+        let (mut link, sent, resend) = link(vec![]);
+        link.apply(LinkSignal::Endpoint("a".into())).await;
+        tokio::time::timeout(Duration::from_millis(500), resend.notified())
+            .await
+            .expect("initial resend");
+        link.apply(LinkSignal::Disconnected).await;
+        link.apply(LinkSignal::Connected).await;
+        assert_eq!(
+            calls(&sent),
+            ["PUT /endpoints/ Transport", "PUT /endpoints/ Transport"]
+        );
+        tokio::time::timeout(Duration::from_millis(500), resend.notified())
+            .await
+            .expect("resend after reconnect");
+    }
+
+    #[tokio::test]
+    async fn refresh_signal_reregisters_endpoint_and_resends_activity() {
+        let (mut link, sent, resend) = link(vec![]);
+        link.apply(LinkSignal::Endpoint("a".into())).await;
+        tokio::time::timeout(Duration::from_millis(500), resend.notified())
+            .await
+            .expect("initial resend");
+        link.apply(LinkSignal::Refresh).await;
+        assert_eq!(
+            calls(&sent),
+            ["PUT /endpoints/ Transport", "PUT /endpoints/ Transport"]
+        );
+        tokio::time::timeout(Duration::from_millis(500), resend.notified())
+            .await
+            .expect("resend after wake refresh");
+    }
+
+    #[tokio::test]
+    async fn stale_registration_refreshes_only_while_active() {
+        let sent: Sent = Arc::default();
+        let resend = Arc::new(Notify::new());
+        let (activity_tx, activity_rx) = watch::channel(false);
+        let (_call_tx, call_rx) = watch::channel(EndpointPresence::Available);
+        let service = PresenceService::with_transport(Scripted {
+            statuses: Mutex::new(vec![]),
+            sent: sent.clone(),
+        });
+        let mut link = Link::new(service, activity_rx, call_rx, resend);
+        link.apply(LinkSignal::Endpoint("a".into())).await;
+        assert_eq!(calls(&sent), ["PUT /endpoints/ Transport"]);
+        link.registered_at = Instant::now().checked_sub(REREGISTER_AFTER);
+        link.reconcile(false).await;
+        assert_eq!(
+            calls(&sent),
+            ["PUT /endpoints/ Transport"],
+            "inactive user must not re-register periodically"
+        );
+        activity_tx.send_replace(true);
+        link.reconcile(false).await;
+        assert_eq!(
+            calls(&sent),
+            ["PUT /endpoints/ Transport", "PUT /endpoints/ Transport"],
+            "active user refreshes stale registration"
         );
     }
 }

@@ -1230,6 +1230,7 @@ async fn realtime_loop(
                             let engine = engine.clone();
                             let nudge = nudge.clone();
                             let resend = resend.clone();
+                            let link = link.clone();
                             let live_retry = live_retry.clone();
                             let first_read_started = first_read_started.clone();
                             probe_task = Some(crate::wake::AbortOnDrop(tokio::spawn(async move {
@@ -1244,6 +1245,9 @@ async fn realtime_loop(
                                 let action = connected_wake_action(&outcome);
                                 if outcome == Confirmed::Unsupported {
                                     live_retry.notify_one();
+                                }
+                                if action.resend_activity || action.refresh_presence {
+                                    let _ = link.send(LinkSignal::Refresh);
                                 }
                                 if action.resend_activity {
                                     resend.notify_one();
