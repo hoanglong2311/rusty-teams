@@ -100,22 +100,33 @@ pub fn state_summary<Zone: TimeZone>(
 where
     Zone::Offset: std::fmt::Display,
 {
-    match status.forced {
+    let now_utc = now.with_timezone(&Utc);
+    let active_forced = status.forced.filter(|forced| {
+        forced
+            .expires_at
+            .is_none_or(|expires_at| expires_at > now_utc)
+    });
+    let automatic = || StateSummary {
+        label: match live.label().as_str() {
+            "" => app_base::ui_locale::tr("status.set_status"),
+            label => label.to_owned(),
+        },
+        presence: live,
+        until: None,
+    };
+    match active_forced {
+        Some(forced) if forced.kind == ForcedKind::Available && live != PresenceKind::Unknown => {
+            automatic()
+        }
         Some(forced) => StateSummary {
             label: state_label(forced.kind),
             presence: presence_kind_for(forced.kind),
-            until: forced
-                .expires_at
+            until: (forced.kind != ForcedKind::Available)
+                .then_some(forced.expires_at)
+                .flatten()
                 .map(|expires_at| until_label(expires_at, now)),
         },
-        None => StateSummary {
-            label: match live.label().as_str() {
-                "" => app_base::ui_locale::tr("status.set_status"),
-                label => label.to_owned(),
-            },
-            presence: live,
-            until: None,
-        },
+        None => automatic(),
     }
 }
 
@@ -457,6 +468,62 @@ mod tests {
         assert_eq!(automatic.until, None);
         let unknown = state_summary(&PresenceStatus::default(), PresenceKind::Unknown, &now);
         assert_eq!(unknown.label.as_str(), "Set status");
+    }
+
+    #[test]
+    fn expired_forced_state_falls_back_to_live_presence() {
+        let now = local(9, 14, 0);
+        let status = PresenceStatus {
+            forced: Some(ForcedAvailability {
+                kind: ForcedKind::Busy,
+                expires_at: Some(utc(9, 11, 59, 0)),
+            }),
+            ..PresenceStatus::default()
+        };
+        assert_eq!(
+            state_summary(&status, PresenceKind::Away, &now),
+            StateSummary {
+                label: "Away".to_owned(),
+                presence: PresenceKind::Away,
+                until: None,
+            }
+        );
+    }
+
+    #[test]
+    fn forced_available_hides_expiry_and_follows_live_presence() {
+        let now = local(9, 14, 0);
+        let status = PresenceStatus {
+            forced: Some(ForcedAvailability {
+                kind: ForcedKind::Available,
+                expires_at: Some(utc(16, 12, 0, 0)),
+            }),
+            ..PresenceStatus::default()
+        };
+        assert_eq!(
+            state_summary(&status, PresenceKind::Available, &now),
+            StateSummary {
+                label: "Available".to_owned(),
+                presence: PresenceKind::Available,
+                until: None,
+            }
+        );
+        assert_eq!(
+            state_summary(&status, PresenceKind::Away, &now),
+            StateSummary {
+                label: "Away".to_owned(),
+                presence: PresenceKind::Away,
+                until: None,
+            }
+        );
+        assert_eq!(
+            state_summary(&status, PresenceKind::Unknown, &now),
+            StateSummary {
+                label: "Available".to_owned(),
+                presence: PresenceKind::Available,
+                until: None,
+            }
+        );
     }
 
     #[test]
