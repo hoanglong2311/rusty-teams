@@ -22,18 +22,19 @@ pub struct TransferCandidate {
 
 pub fn room_closed_move(call: &ActiveCall, reason: &EndReason) -> Option<PendingMove> {
     let room = call.model.breakout.as_ref()?;
-    if *reason != EndReason::Remote(EndKind::RoomClosed) {
+    if call.pending_leave || *reason != EndReason::Remote(EndKind::RoomClosed) {
         return None;
     }
-    Some(return_move(room))
+    return_move(room)
 }
 
-fn return_move(room: &BreakoutState) -> PendingMove {
-    PendingMove {
-        target: room.main.clone().expect("a room with a way back"),
+/// `None` when the way back to the main meeting is not known.
+fn return_move(room: &BreakoutState) -> Option<PendingMove> {
+    Some(PendingMove {
+        target: room.main.clone()?,
         title: room.main_title.clone(),
         breakout: None,
-    }
+    })
 }
 
 impl AppState {
@@ -259,7 +260,7 @@ impl AppState {
         let Some(call) = self
             .call
             .as_mut()
-            .filter(|call| call.pending_move.is_none())
+            .filter(|call| call.pending_move.is_none() && !call.pending_leave)
         else {
             return;
         };
@@ -307,7 +308,7 @@ impl AppState {
         let Some(call) = self
             .call
             .as_mut()
-            .filter(|call| call.pending_move.is_none())
+            .filter(|call| call.pending_move.is_none() && !call.pending_leave)
         else {
             return;
         };
@@ -319,7 +320,7 @@ impl AppState {
         else {
             return;
         };
-        call.pending_move = Some(return_move(room));
+        call.pending_move = return_move(room);
         self.send_call_command(CallCommand::Hangup);
     }
 

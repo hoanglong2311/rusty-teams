@@ -298,6 +298,7 @@ impl Session {
         scope: &Scope,
         trace: Option<&RequestTrace>,
     ) -> Result<Vec<ApiResponse>> {
+        self.ensure_live()?;
         let mut results: Vec<Option<ApiResponse>> = vec![None; requests.len()];
         let mut pending: Vec<usize> = Vec::with_capacity(requests.len());
         for (index, request) in requests.iter().enumerate() {
@@ -498,6 +499,7 @@ impl Session {
         requests: &[&Request],
         scope: &Scope,
     ) -> Result<(Vec<ApiResponse>, Path)> {
+        self.ensure_live()?;
         if let Some(native) = &self.native
             && !requests.iter().any(|request| native.is_down(&request.url))
             && let Some(mut results) = native
@@ -683,6 +685,7 @@ impl Session {
         scope: &Scope,
         search: &mut TokenSearch,
     ) -> Result<Option<Vec<ApiResponse>>> {
+        self.ensure_live()?;
         let payload = self.payload(requests, scope);
         let expression = format!("({})({payload})", FETCH_SCRIPT.as_str());
         let has_write = requests.iter().any(|request| request.method != Method::Get);
@@ -697,6 +700,7 @@ impl Session {
                     if has_write {
                         return Err(error);
                     }
+                    self.ensure_live()?;
                     continue;
                 }
             };
@@ -1999,6 +2003,70 @@ mod tests {
         fn diagnose(&self, _apps: &'static [App]) -> BoxFuture<'_, Result<Diagnosis>> {
             Box::pin(async { Ok(Diagnosis::default()) })
         }
+    }
+
+    #[tokio::test]
+    async fn a_revoked_session_answers_at_once_and_wakes_no_tab() {
+        #[derive(Default)]
+        struct Counting {
+            opens: AtomicUsize,
+            wakes: AtomicUsize,
+            entered: tokio::sync::Notify,
+        }
+        impl Transport for Counting {
+            fn check(&self) -> BoxFuture<'_, Result<()>> {
+                Box::pin(async { Ok(()) })
+            }
+
+            fn open(
+                &self,
+                _app: App,
+                _with_events: bool,
+            ) -> BoxFuture<'_, Result<Option<OpenedTab>>> {
+                self.opens.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { Ok(None) })
+            }
+
+            fn wake(&self, _app: App) -> BoxFuture<'_, Result<()>> {
+                self.wakes.fetch_add(1, Ordering::SeqCst);
+                self.entered.notify_one();
+                Box::pin(async { Ok(()) })
+            }
+
+            fn diagnose(&self, _apps: &'static [App]) -> BoxFuture<'_, Result<Diagnosis>> {
+                Box::pin(async { Ok(Diagnosis::default()) })
+            }
+        }
+        let withdrawn = |outcome: Result<ApiResponse>| matches!(&outcome, Err(Error::LoginRequired(detail)) if detail == PERSONAL_SESSION_WITHDRAWN);
+        let ask = |session: Session| async move {
+            let url = "https://graph.microsoft.com/v1.0/me";
+            let scope = Scope::graph("User.Read");
+            session.request(Method::Get, url, &scope, None).await
+        };
+        let config = SessionConfig {
+            token_poll: Duration::from_millis(10),
+            ..SessionConfig::default()
+        };
+        let transport = Arc::new(Counting::default());
+        let session = Session::with_transport(transport.clone(), config.clone())
+            .await
+            .unwrap();
+        session.revoke();
+        assert!(withdrawn(ask(session).await));
+        assert_eq!(transport.opens.load(Ordering::SeqCst), 0);
+        assert_eq!(transport.wakes.load(Ordering::SeqCst), 0);
+
+        // Withdrawn while the request waits for a token: it does not wait for the full minute.
+        let transport = Arc::new(Counting::default());
+        let session = Session::with_transport(transport.clone(), config)
+            .await
+            .unwrap();
+        let waiting = tokio::spawn(ask(session.clone()));
+        transport.entered.notified().await;
+        session.revoke();
+        let outcome = tokio::time::timeout(Duration::from_secs(5), waiting).await;
+        assert!(withdrawn(outcome.unwrap().unwrap()));
+        assert!(session.no_token_until.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

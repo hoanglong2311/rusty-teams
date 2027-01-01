@@ -1258,6 +1258,11 @@ impl AppState {
 
     pub fn leave_call(&mut self, _cx: &mut Context<Self>) {
         self.meeting_switch = None;
+        if let Some(call) = self.call.as_mut() {
+            call.pending_leave = true;
+            // Otherwise the end of this call joins the room or the main meeting.
+            call.pending_move = None;
+        }
         self.send_call_command(CallCommand::Hangup);
     }
 
@@ -1267,11 +1272,7 @@ impl AppState {
     }
 
     /// Hangs up the call and a held one, so the server drops us before the app quits.
-    /// A pending breakout move is dropped, so the end of the call joins no room.
     pub fn hang_up_all(&mut self, cx: &mut Context<Self>) {
-        if let Some(call) = self.call.as_mut() {
-            call.pending_move = None;
-        }
         self.leave_call(cx);
         if let Some(held) = &self.held_call {
             super::consult::send_to(held, CallCommand::Hangup);
@@ -1285,6 +1286,10 @@ impl AppState {
             .is_some_and(|call| call.model.can_end_meeting);
         if allowed {
             self.meeting_switch = None;
+            if let Some(call) = self.call.as_mut() {
+                call.pending_leave = true;
+                call.pending_move = None;
+            }
             self.send_call_command(CallCommand::EndMeeting);
         }
     }
